@@ -178,7 +178,7 @@ export function embedGingaF(options: EmbedOptions): HTMLIFrameElement {
   const iframe = document.createElement('iframe');
   const url = new URL(playerUrl, window.location.origin);
   if (src) {
-    url.searchParams.set('ginga_app', src);
+    url.searchParams.set('app', src);
     try {
       window.sessionStorage.setItem('GINGA_APP', src);
     } catch (_) {}

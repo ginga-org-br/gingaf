@@ -198,7 +198,7 @@ test('embedGingaF builds iframe URL, sets storage/window hooks, and throws on mi
     assert.equal(replacedChild, iframeEl);
     assert.equal(
       iframeEl.src,
-      'http://localhost:3000/gingaf-web/index.html?ginga_app=%2Fapp%2Fvideo.ncl&playground=true'
+      'http://localhost:3000/gingaf-web/index.html?app=%2Fapp%2Fvideo.ncl&playground=true'
     );
     assert.equal(iframeEl.style.width, '800px');
     assert.equal(iframeEl.style.height, '450px');

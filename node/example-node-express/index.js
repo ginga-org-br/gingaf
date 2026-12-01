@@ -43,7 +43,7 @@ app.get(['/', '/node-embed-player', '/node-embed-player/'], (req, res) => {
     <h1>nodejs opening express-hosted /app/video.ncl and /gingaf?app=/app/video.ncl</h1>
   </header>
   <main>
-    <iframe src="/gingaf-web/index.html?app=/app/video.ncl&ginga_app=/app/video.ncl"></iframe>
+    <iframe src="/gingaf-web/index.html?app=/app/video.ncl"></iframe>
   </main>
   <script>
     (function() {
@@ -93,7 +93,7 @@ app.get(['/playground', '/playground/', '/node-embed-playground', '/node-embed-p
     <h1>nodejs opening express-hosted /app/video.ncl and /gingaf?app=/app/video.ncl&amp;playground=true</h1>
   </header>
   <main>
-    <iframe src="/gingaf-web/playground/?app=/app/video.ncl&ginga_app=/app/video.ncl"></iframe>
+    <iframe src="/gingaf-web/playground/?app=/app/video.ncl"></iframe>
   </main>
   <script>
     (function() {
