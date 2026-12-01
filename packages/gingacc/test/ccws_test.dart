@@ -13,7 +13,7 @@ void main() {
 
     setUp(() async {
       ccws = CCWS();
-      await ccws.start();
+      await ccws.start(ssdpPort: 0);
     });
 
     tearDown(() async {
@@ -48,8 +48,7 @@ void main() {
       expect(tv3Response.statusCode, equals(200));
     });
 
-    test('Verify remote-device registration and TV3WS forwarding',
-        () async {
+    test('Verify remote-device registration and TV3WS forwarding', () async {
       final base = 'http://localhost:${ccws.port}';
       final regRes = await http.post(
         Uri.parse('$base/tv3/remote-device'),
@@ -124,7 +123,8 @@ void main() {
       );
     });
 
-    test('Verify CCWS.start() emits SSDP NOTIFY ssdp:alive and stop() emits ssdp:byebye',
+    test(
+        'Verify CCWS.start() emits SSDP NOTIFY ssdp:alive and stop() emits ssdp:byebye',
         () async {
       final listener = await RawDatagramSocket.bind(
         InternetAddress.anyIPv4,
@@ -181,7 +181,8 @@ void main() {
       listener.close();
     });
 
-    test('GingaCCMode.mirror syncs state and app snapshots with GingaCCMode.primary',
+    test(
+        'GingaCCMode.mirror syncs state and app snapshots with GingaCCMode.primary',
         () async {
       final primaryCc = GingaCC(mode: GingaCCMode.primary);
       await primaryCc.ccws.start();

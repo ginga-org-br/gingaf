@@ -135,7 +135,7 @@ void main() {
 </ncl>''',
         gingacc: GingaCC(
           config: GingaConfig(
-            systemVariables: {'system.language': 'por'},
+            variables: {'system.language': 'por'},
           ),
         ),
       );
@@ -302,7 +302,7 @@ void main() {
 </ncl>''',
         gingacc: GingaCC(
           config: GingaConfig(
-            systemVariables: {'system.language': 'eng'},
+            variables: {'system.language': 'eng'},
           ),
         ),
       );

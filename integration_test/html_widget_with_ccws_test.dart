@@ -77,7 +77,7 @@ void main() {
 
     setUp(() async {
       gingacc = GingaCC(
-        config: GingaConfig(startWithCCWS: true),
+        config: GingaConfig(ccws: true),
       );
       await gingacc.ccws.start();
     });

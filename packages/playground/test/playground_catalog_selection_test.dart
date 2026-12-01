@@ -311,7 +311,8 @@ void main() {
 
       await tester.tap(find.byKey(const Key('catalog_type_chip_HTML')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('catalog_option_image_html')), findsOneWidget);
+      expect(
+          find.byKey(const Key('catalog_option_image_html')), findsOneWidget);
       expect(find.byKey(const Key('catalog_option_video')), findsNothing);
 
       await tester.tap(find.byKey(const Key('catalog_type_chip_NCL')));
@@ -321,7 +322,8 @@ void main() {
 
       await tester.tap(find.byKey(const Key('catalog_category_chip_all')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('catalog_option_image_html')), findsOneWidget);
+      expect(
+          find.byKey(const Key('catalog_option_image_html')), findsOneWidget);
 
       await tester.enterText(
         find.byKey(const Key('catalog_search_input')),
@@ -337,7 +339,8 @@ void main() {
         'nonexistent_query',
       );
       await tester.pumpAndSettle();
-      expect(find.text('No examples match "nonexistent_query"'), findsOneWidget);
+      expect(
+          find.text('No examples match "nonexistent_query"'), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('catalog_search_clear')));
       await tester.pumpAndSettle();
@@ -507,7 +510,7 @@ void main() {
         ..parent.createSync(recursive: true)
         ..writeAsStringSync('<ncl><body id="sbtvd_body"/></ncl>');
       File('${tempDir.path}/sbtvd/ginga_config.json')
-          .writeAsStringSync('{"mainAvSrc": "test.mp4"}');
+          .writeAsStringSync('{"mainAv": "test.mp4"}');
       catalogExamplesBaseUrl = tempDir.uri.toString();
 
       final gingacc = GingaCC();
@@ -578,7 +581,7 @@ void main() {
       catalogExamplesBaseUrl = tempDir.uri.toString();
 
       final gingacc = GingaCC(
-        config: GingaConfig(enablePlayground: true),
+        config: GingaConfig(playground: true),
       );
       final examples = [
         const CatalogExample(key: 'dirA', mainFile: 'dirA/main.ncl'),

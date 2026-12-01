@@ -4,213 +4,71 @@ import 'package:gingacc/gingacc.dart';
 import 'package:test/test.dart';
 
 void main() {
-  group('GingaConfig Tests', () {
-    test('Constructor should accept named parameters', () {
-      expect(GingaConfig(appSrc: 'app.ncl').appSrc, 'app.ncl');
-      expect(GingaConfig(appSrc: 'app.html').appSrc, 'app.html');
-      expect(GingaConfig(appSrc: 'APP.NCL').appSrc, 'APP.NCL');
-      expect(GingaConfig(appSrc: 'APP.HTML').appSrc, 'APP.HTML');
-    });
-
-    test('constructor initializes systemVariables and defaults', () {
+  group('GingaConfig strict camelCase schema', () {
+    test('constructor initializes defaults and variables', () {
       final config = GingaConfig();
-      expect(config.appSrc, isNull);
-      expect(config.startWithCCWS, isFalse);
-      expect(config.startWithMainAv, isFalse);
-      expect(config.systemVariables['system.language'], equals('por'));
-      expect(config.users, isNotNull);
+      expect(config.app, isNull);
+      expect(config.playground, isFalse);
+      expect(config.ccws, isFalse);
+      expect(config.startMainAv, isFalse);
+      expect(config.mainAv, equals(GingaConfig.defaultMainAv));
+      expect(config.bounds, equals(GingaConfig.defaultBounds));
+      expect(config.breakpoints, isEmpty);
+      expect(config.remoteDevices, isEmpty);
+      expect(config.variables['system.language'], equals('por'));
+      expect(config.variables['system.screenSize'], equals('1280,720'));
+      expect(config.variables['system.screenGraphicSize'], equals('1280,720'));
+      expect(config.users.isEmpty, isTrue);
     });
 
-    test('accepts users in constructor', () {
+    test('constructor accepts all strict camelCase named parameters', () {
       final users = Users('{"id": "u1", "name": "Alice"}');
-      final config = GingaConfig(users: users);
+      final config = GingaConfig(
+        app: 'examples/video.ncl',
+        playground: true,
+        ccws: true,
+        startMainAv: true,
+        mainAv: 'custom.mp4',
+        bounds: const (left: 10.0, top: 20.0, width: 1920.0, height: 1080.0),
+        breakpoints: const [4, 12],
+        remoteDevices: const ['ncl-360-vr', 'accessibility'],
+        variables: const {'system.language': 'eng', 'user.age': '30'},
+        users: users,
+      );
+      expect(config.app, equals('examples/video.ncl'));
+      expect(config.playground, isTrue);
+      expect(config.ccws, isTrue);
+      expect(config.startMainAv, isTrue);
+      expect(config.mainAv, equals('custom.mp4'));
+      expect(config.bounds.width, equals(1920.0));
+      expect(config.bounds.height, equals(1080.0));
+      expect(config.breakpoints, equals([4, 12]));
+      expect(config.remoteDevices, equals(['ncl-360-vr', 'accessibility']));
+      expect(config.variables['system.language'], equals('eng'));
+      expect(config.variables['user.age'], equals('30'));
+      expect(config.variables['system.screenSize'], equals('1920,1080'));
       expect(config.users.getUser('u1')?.name, equals('Alice'));
     });
 
-    test('fromJson parses usersDataJson from JSON and populates users',
-        () async {
-      final config = await GingaConfig.fromJson(
-        '{"usersDataJson": "[{\\"id\\": \\"u3\\", \\"name\\": \\"Charlie\\"}]"}',
-      );
-      expect(config.users.getUser('u3')?.name, equals('Charlie'));
-    });
-
-    test('loads single user from inline user JSON map with ID', () {
-      final config = GingaConfig(
-        users: Users(
-          '{"id": "u100", "name": "Alice", "properties": {"age": 30}}',
-        ),
-      );
-      expect(config.users.getUser('u100'), isNotNull);
-      expect(config.users.getUserProperty('u100', 'age'), equals(30));
-    });
-
-    test('loads user properties from inline user JSON map without ID', () {
-      final config = GingaConfig(
-        users: Users('{"age": 45, "preferredLang": "en-US"}'),
-      );
-      final active = config.users.currentUser;
-      expect(active, isNotNull);
-      expect(active?.getProperty('age'), equals(45));
-      expect(active?.getProperty('preferredLang'), equals('en-US'));
-    });
-
-    test('loads list of users from inline user JSON list', () {
-      final config = GingaConfig(
-        users: Users(
-          '[{"id": "u201", "name": "Alice"}, {"id": "u202", "name": "Bob"}]',
-        ),
-      );
-      expect(config.users.getUser('u201'), isNotNull);
-      expect(config.users.getUser('u202'), isNotNull);
-      expect(config.users.allUsers.length, equals(2));
-    });
-
-    test('loads all required viewer profile attributes', () {
-      final config = GingaConfig(
-        users: Users('''
-{
-  "id": "uViewer1",
-  "name": "Alice",
-  "properties": {
-    "nickname": "AliceNick",
-    "parentalControl": true,
-    "maxContentRating": "14",
-    "avatar": "avatar.png",
-    "audioLanguage": "pt",
-    "closedCaptioningLanguage": "pt",
-    "userInterfaceLanguage": "pt",
-    "closedCaptioning": true,
-    "closedSigning": false,
-    "closedSigningSide": "left",
-    "closedSigningWidth": 20,
-    "audioDescription": false,
-    "dialogEnhancement": false,
-    "voiceGuidance": false
-  }
-}
-'''),
-      );
-
-      final user = config.users.getUser('uViewer1');
-      expect(user, isNotNull);
-      expect(user!.id, equals('uViewer1'));
-      expect(user.name, equals('Alice'));
-      expect(user.getProperty('nickname'), equals('AliceNick'));
-      expect(user.getProperty('parentalControl'), isTrue);
-      expect(user.getProperty('maxContentRating'), equals('14'));
-      expect(user.getProperty('avatar'), equals('avatar.png'));
-      expect(user.getProperty('audioLanguage'), equals('pt'));
-      expect(user.getProperty('closedCaptioningLanguage'), equals('pt'));
-      expect(user.getProperty('userInterfaceLanguage'), equals('pt'));
-      expect(user.getProperty('closedCaptioning'), isTrue);
-      expect(user.getProperty('closedSigning'), isFalse);
-      expect(user.getProperty('closedSigningSide'), equals('left'));
-      expect(user.getProperty('closedSigningWidth'), equals(20));
-      expect(user.getProperty('audioDescription'), isFalse);
-      expect(user.getProperty('dialogEnhancement'), isFalse);
-      expect(user.getProperty('voiceGuidance'), isFalse);
-    });
-
-    test('appSrc can be mutated directly', () async {
-      final config = await GingaConfig.fromJson('{"appSrc": "old.ncl"}');
-      config.appSrc = 'new.ncl';
-      expect(config.appSrc, equals('new.ncl'));
-    });
-
-    test(
-        'systemVariables supports all groups: system, user, default, service, si, channel, shared',
-        () async {
+    test('fromJson parses complete strict camelCase JSON', () async {
       const json = '''
       {
-        "systemVariables": {
-          "system.language": "por",
-          "user.age": "30",
-          "default.focus": "true",
-          "service.id": "svc_01",
-          "si.network": "net_01",
-          "channel.number": "7",
-          "shared.token": "abc123"
-        }
-      }
-      ''';
-      final config = await GingaConfig.fromJson(json);
-      expect(config.systemVariables['system.language'], equals('por'));
-      expect(config.systemVariables['user.age'], equals('30'));
-      expect(config.systemVariables['default.focus'], equals('true'));
-      expect(config.systemVariables['service.id'], equals('svc_01'));
-      expect(config.systemVariables['si.network'], equals('net_01'));
-      expect(config.systemVariables['channel.number'], equals('7'));
-      expect(config.systemVariables['shared.token'], equals('abc123'));
-
-      expect(config.getGroup('system')['language'], equals('por'));
-      expect(config.getGroup('user')['age'], equals('30'));
-      expect(config.getGroup('default')['focus'], equals('true'));
-      expect(config.getGroup('service')['id'], equals('svc_01'));
-      expect(config.getGroup('si')['network'], equals('net_01'));
-      expect(config.getGroup('channel')['number'], equals('7'));
-      expect(config.getGroup('shared')['token'], equals('abc123'));
-    });
-
-    test(
-        'fromJson parses nested groups under systemVariables and top-level groups',
-        () async {
-      const json = '''
-      {
-        "system": { "language": "eng" },
-        "user": { "name": "Alice" },
-        "service": { "name": "TV HD" }
-      }
-      ''';
-      final config = await GingaConfig.fromJson(json);
-      expect(config.systemVariables['system.language'], equals('eng'));
-      expect(config.systemVariables['user.name'], equals('Alice'));
-      expect(config.systemVariables['service.name'], equals('TV HD'));
-    });
-
-    test('fromJson parses systemVariables directly', () async {
-      const json =
-          '{"systemVariables": {"system.language": "eng", "custom": "val"}}';
-      final config = await GingaConfig.fromJson(json);
-      expect(config.systemVariables['system.language'], equals('eng'));
-      expect(config.systemVariables['custom'], equals('val'));
-    });
-
-    test('fromJson loads content from jsonSrc URI', () async {
-      const dataUri =
-          'data:application/json,{"systemVariables":{"system.language":"deu"}}';
-      final config = await GingaConfig.fromJson(dataUri);
-      expect(config.systemVariables['system.language'], equals('deu'));
-    });
-
-    test('fromJson handles empty string gracefully', () async {
-      final config = await GingaConfig.fromJson('');
-      expect(config.systemVariables['system.language'], equals('por'));
-    });
-
-    test('fromJson throws FormatException on invalid json', () async {
-      expect(
-        () => GingaConfig.fromJson('{bad json}'),
-        throwsA(isA<FormatException>()),
-      );
-    });
-
-    test(
-        'fromJson parses full config with appSrc, mainAvSrc, ccws, and usersDataJson',
-        () async {
-      const json = '''
-      {
-        "appSrc": "main.ncl",
-        "mainAvSrc": "video.mp4",
-        "usersDataJson": [
-          {"id": "u1", "name": "Bob"}
+        "app": "main.ncl",
+        "playground": true,
+        "ccws": true,
+        "startMainAv": true,
+        "mainAv": "video.mp4",
+        "bounds": {"left": 10, "top": 20, "width": 1920, "height": 1080},
+        "breakpoints": [5, 15],
+        "remoteDevices": ["ncl-360-vr", "accessibility"],
+        "users": [
+          {"id": "u1", "name": "Bob", "properties": {"age": 30}}
         ],
-        "startWithCCWS": false,
-        "systemVariables": {
+        "variables": {
           "system.language": "eng",
           "user.age": "30",
           "default.font": "sans",
-          "service.id": "1",
+          "service.id": "svc_01",
           "si.ts": "2",
           "channel.num": "10",
           "shared.key": "val"
@@ -218,181 +76,480 @@ void main() {
       }
       ''';
       final config = await GingaConfig.fromJson(json);
-      expect(config.appSrc, equals('main.ncl'));
-      expect(config.mainAvSrc, equals('video.mp4'));
+      expect(config.app, equals('main.ncl'));
+      expect(config.playground, isTrue);
+      expect(config.ccws, isTrue);
+      expect(config.startMainAv, isTrue);
+      expect(config.mainAv, equals('video.mp4'));
+      expect(
+        config.bounds,
+        equals(const (left: 10.0, top: 20.0, width: 1920.0, height: 1080.0)),
+      );
+      expect(config.breakpoints, equals([5, 15]));
+      expect(config.remoteDevices, equals(['ncl-360-vr', 'accessibility']));
       expect(config.users.getUser('u1')?.name, equals('Bob'));
-      expect(config.startWithCCWS, isFalse);
-      expect(config.systemVariables['system.language'], equals('eng'));
+      expect(config.variables['system.language'], equals('eng'));
+      expect(config.getGroup('system')['language'], equals('eng'));
+      expect(config.getGroup('user')['age'], equals('30'));
+      expect(config.getGroup('default')['font'], equals('sans'));
+      expect(config.getGroup('service')['id'], equals('svc_01'));
+      expect(config.getGroup('si')['ts'], equals('2'));
+      expect(config.getGroup('channel')['num'], equals('10'));
+      expect(config.getGroup('shared')['key'], equals('val'));
     });
 
-    test('toString includes users when not empty and omits when empty', () {
-      final configWithUsers = GingaConfig(
-        appSrc: 'main.ncl',
-        users: Users('[{"id": "u1", "name": "Bob"}]'),
+    test('fromJson parses bounds from map, list, or l,t,w,h string', () async {
+      final fromMap = await GingaConfig.fromJson(
+        '{"bounds": {"left": 10, "top": 20, "width": 1280, "height": 720}}',
       );
-      final strWithUsers = configWithUsers.toString();
-      expect(strWithUsers, contains('users: Users'));
-      expect(strWithUsers, contains('UserData(id: u1, name: Bob'));
-      expect(strWithUsers, isNot(contains('mainAvSrc:')));
+      expect(
+        fromMap.bounds,
+        equals(const (left: 10.0, top: 20.0, width: 1280.0, height: 720.0)),
+      );
 
-      final configCustom = GingaConfig(
-        appSrc: 'main.ncl',
-        mainAvSrc: 'custom.mp4',
+      final fromList = await GingaConfig.fromJson(
+        '{"bounds": [5, 15, 1920, 1080]}',
       );
-      final strCustom = configCustom.toString();
-      expect(strCustom, contains('mainAvSrc: custom.mp4'));
+      expect(
+        fromList.bounds,
+        equals(const (left: 5.0, top: 15.0, width: 1920.0, height: 1080.0)),
+      );
 
-      final configEmpty = GingaConfig(
-        appSrc: 'main.ncl',
-        mainAvSrc: '',
+      final fromString = await GingaConfig.fromJson(
+        '{"bounds": "0,0,800,600"}',
       );
-      expect(configEmpty.users.isEmpty, isTrue);
-      expect(configEmpty.mainAvSrc, isEmpty);
+      expect(
+        fromString.bounds,
+        equals(const (left: 0.0, top: 0.0, width: 800.0, height: 600.0)),
+      );
+      expect(fromString.variables['system.screenSize'], equals('800,600'));
     });
 
-    test('fromJson parses relaxed JSON with single quotes and unquoted keys',
+    test('fromJson parses nested variable groups and JSON5 syntax', () async {
+      const json = '''
+      {
+        startMainAv: true,
+        mainAv: 'custom.mp4',
+        system: { language: 'eng' },
+        user: { name: 'Alice' },
+        'service.name': 'TV HD',
+      }
+      ''';
+      final config = await GingaConfig.fromJson(json);
+      expect(config.startMainAv, isTrue);
+      expect(config.mainAv, equals('custom.mp4'));
+      expect(config.variables['system.language'], equals('eng'));
+      expect(config.variables['user.name'], equals('Alice'));
+      expect(config.variables['service.name'], equals('TV HD'));
+    });
+
+    test('fromJson parses data URI and empty string', () async {
+      const dataUri =
+          'data:application/json,{"variables":{"system.language":"deu"}}';
+      final config = await GingaConfig.fromJson(dataUri);
+      expect(config.variables['system.language'], equals('deu'));
+
+      final emptyCfg = await GingaConfig.fromJson('');
+      expect(emptyCfg.variables['system.language'], equals('por'));
+    });
+
+    test(
+        'fromJson rejects legacy, hyphenated, and unknown keys with FormatException',
         () async {
-      final config1 = await GingaConfig.fromJson("{'startWithMainAv': true}");
-      expect(config1.startWithMainAv, isTrue);
+      const rejectedInputs = [
+        '{"appSrc": "main.ncl"}',
+        '{"mainAvSrc": "video.mp4"}',
+        '{"startWithCCWS": true}',
+        '{"startWithMainAv": true}',
+        '{"enablePlayground": true}',
+        '{"graphicPlaneBounds": [0, 0, 1280, 720]}',
+        '{"graphicPlaneWidth": 1920}',
+        '{"graphicPlaneHeight": 1080}',
+        '{"systemVariables": {"system.language": "eng"}}',
+        '{"envVariables": {"system.language": "eng"}}',
+        '{"usersDataJson": []}',
+        '{"userDataJson": []}',
+        '{"remote-devices": "ncl-360-vr"}',
+        '{"remote_devices": "ncl-360-vr"}',
+        '{"main-av": "video.mp4"}',
+        '{"enableMainAv": true}',
+        '{"enableCCWS": true}',
+        '{"unknownKey": 123}',
+        '{bad json}',
+      ];
 
-      final config2 = await GingaConfig.fromJson('{startWithMainAv: true}');
-      expect(config2.startWithMainAv, isTrue);
-
-      final config3 =
-          await GingaConfig.fromJson('"{ \'startWithMainAv\': true }"');
-      expect(config3.startWithMainAv, isTrue);
-
-      final config5 = await GingaConfig.fromJson("{'startWithMainAv': false}");
-      expect(config5.startWithMainAv, isFalse);
-
-      final config6 = await GingaConfig.fromJson(
-        "{'startWithMainAv': true, 'mainAvSrc': 'custom.mp4',}",
-      );
-      expect(config6.startWithMainAv, isTrue);
-      expect(config6.mainAvSrc, equals('custom.mp4'));
-
-      final config7 = await GingaConfig.fromJson(
-        "{'startWithCCWS': true, 'startWithMainAv': false}",
-      );
-      expect(config7.startWithCCWS, isTrue);
-      expect(config7.startWithMainAv, isFalse);
-    });
-
-    test('fromJson throws FormatException when legacy keys are used', () async {
-      expect(
-        () => GingaConfig.fromJson("{'enableMainAv': true}"),
-        throwsA(isA<FormatException>()),
-      );
-      expect(
-        () => GingaConfig.fromJson("{'enableMainAV': true}"),
-        throwsA(isA<FormatException>()),
-      );
-      expect(
-        () => GingaConfig.fromJson("{'enableCCWS': true}"),
-        throwsA(isA<FormatException>()),
-      );
-      expect(
-        () => GingaConfig.fromJson("{'enableCCWS': false}"),
-        throwsA(isA<FormatException>()),
-      );
-    });
-
-    test('graphicPlaneBounds defaults to 0, 0, 1280, 720', () {
-      final config = GingaConfig();
-      expect(config.graphicPlaneBounds, isA<Bounds>());
-      expect(config.graphicPlaneBounds.left, equals(0.0));
-      expect(config.graphicPlaneBounds.top, equals(0.0));
-      expect(config.graphicPlaneBounds.width, equals(1280.0));
-      expect(config.graphicPlaneBounds.height, equals(720.0));
-      expect(config.systemVariables['system.screenSize'], equals('1280,720'));
-      expect(
-          config.systemVariables['system.screenGraphicSize'], equals('1280,720'));
-    });
-
-    test('fromJson parses graphicPlaneBounds from map or list or legacy keys',
-        () async {
-      final configMap = await GingaConfig.fromJson(
-        '{"graphicPlaneBounds": {"left": 10, "top": 20, "width": 1280, "height": 720}}',
-      );
-      expect(configMap.graphicPlaneBounds.left, equals(10.0));
-      expect(configMap.graphicPlaneBounds.top, equals(20.0));
-      expect(configMap.graphicPlaneBounds.width, equals(1280.0));
-      expect(configMap.graphicPlaneBounds.height, equals(720.0));
-
-      final configList = await GingaConfig.fromJson(
-        '{"graphicPlaneBounds": [5, 15, 1920, 1080]}',
-      );
-      expect(configList.graphicPlaneBounds.left, equals(5.0));
-      expect(configList.graphicPlaneBounds.top, equals(15.0));
-      expect(configList.graphicPlaneBounds.width, equals(1920.0));
-      expect(configList.graphicPlaneBounds.height, equals(1080.0));
-
-      final configDims = await GingaConfig.fromJson(
-        '{"graphicPlaneWidth": 1920, "graphicPlaneHeight": 1080}',
-      );
-      expect(configDims.graphicPlaneBounds.left, equals(0.0));
-      expect(configDims.graphicPlaneBounds.top, equals(0.0));
-      expect(configDims.graphicPlaneBounds.width, equals(1920.0));
-      expect(configDims.graphicPlaneBounds.height, equals(1080.0));
-    });
-
-    test('loads ginga_config.json from the same folder of the application',
-        () async {
-      final tempDir =
-          Directory.systemTemp.createTempSync('ginga_config_folder_test_');
-      try {
-        final subDir = Directory('${tempDir.path}/app')..createSync();
-        final appFile = File('${subDir.path}/main.ncl')
-          ..writeAsStringSync('<ncl/>');
-        File('${subDir.path}/ginga_config.json').writeAsStringSync(
-            '{"mainAvSrc": "https://example.com/custom.mp4", "startWithCCWS": true}');
-
-        final config =
-            await GingaConfig.fromJson('ginga_config.json', appFile.path);
-        expect(config.mainAvSrc, equals('https://example.com/custom.mp4'));
-        expect(config.startWithCCWS, isTrue);
-      } finally {
-        tempDir.deleteSync(recursive: true);
+      for (final raw in rejectedInputs) {
+        await expectLater(
+          () => GingaConfig.fromJson(raw),
+          throwsA(isA<FormatException>()),
+          reason: 'Expected FormatException for: $raw',
+        );
       }
     });
 
-    test('loads ginga_config.json with directory baseDirSrc', () async {
-      final tempDir =
-          Directory.systemTemp.createTempSync('ginga_config_dir_test_');
-      try {
-        final subDir = Directory('${tempDir.path}/app')..createSync();
-        File('${subDir.path}/ginga_config.json').writeAsStringSync(
-            '{"mainAvSrc": "https://example.com/dir_custom.mp4"}');
+    test('toJson <-> fromJson round-trips all fields accurately', () async {
+      final original = GingaConfig(
+        app: 'examples/multidevice/main.ncl',
+        playground: true,
+        ccws: true,
+        startMainAv: true,
+        mainAv: 'https://example.com/stream.mp4',
+        bounds: const (left: 16.0, top: 8.0, width: 1920.0, height: 1080.0),
+        breakpoints: const [3, 9, 27],
+        remoteDevices: const ['ncl-360-vr', 'accessibility'],
+        variables: const {
+          'system.language': 'spa',
+          'channel.num': '42',
+          'customKey': 'customVal',
+        },
+        users:
+            Users('[{"id": "u1", "name": "Maria", "properties": {"age": 28}}]'),
+      );
 
-        final config =
-            await GingaConfig.fromJson('ginga_config.json', subDir.path);
-        expect(config.mainAvSrc, equals('https://example.com/dir_custom.mp4'));
+      final encoded = original.toJson();
+      final decoded = await GingaConfig.fromJson(encoded);
+
+      expect(decoded.app, equals(original.app));
+      expect(decoded.playground, equals(original.playground));
+      expect(decoded.ccws, equals(original.ccws));
+      expect(decoded.startMainAv, equals(original.startMainAv));
+      expect(decoded.mainAv, equals(original.mainAv));
+      expect(decoded.bounds, equals(original.bounds));
+      expect(decoded.breakpoints, equals(original.breakpoints));
+      expect(decoded.remoteDevices, equals(original.remoteDevices));
+      expect(decoded.variables['system.language'], equals('spa'));
+      expect(decoded.variables['channel.num'], equals('42'));
+      expect(decoded.variables['customKey'], equals('customVal'));
+      expect(decoded.users.getUser('u1')?.name, equals('Maria'));
+      expect(decoded.users.getUserProperty('u1', 'age'), equals(28));
+    });
+
+    test('toCliArgs and toQueryParameters emit strict camelCase keys only', () {
+      final cfg = GingaConfig(
+        app: 'examples/video.ncl',
+        playground: true,
+        ccws: true,
+        startMainAv: true,
+        mainAv: 'custom.mp4',
+        bounds: const (left: 0, top: 0, width: 1920, height: 1080),
+        breakpoints: const [4, 8],
+        remoteDevices: const ['ncl-360-vr', 'accessibility'],
+        variables: const {'system.language': 'eng', 'custom': 'val'},
+      );
+
+      final cli = cfg.toCliArgs(configPath: 'ginga_config.json');
+      expect(cli, contains('--config=ginga_config.json'));
+      expect(cli, contains('--app=examples/video.ncl'));
+      expect(cli, contains('--playground=true'));
+      expect(cli, contains('--ccws=true'));
+      expect(cli, contains('--startMainAv=true'));
+      expect(cli, contains('--mainAv=custom.mp4'));
+      expect(cli, contains('--bounds=0,0,1920,1080'));
+      expect(cli, contains('--breakpoints=4,8'));
+      expect(cli, contains('--remoteDevices=ncl-360-vr,accessibility'));
+      expect(cli, contains('-Dsystem.language=eng'));
+      expect(cli, contains('-Dcustom=val'));
+      expect(cli.any((a) => a.startsWith('--no-')), isFalse);
+      expect(cli.any((a) => a.contains('remote-devices')), isFalse);
+
+      final query = cfg.toQueryParameters(configPath: 'ginga_config.json');
+      expect(query['config'], equals('ginga_config.json'));
+      expect(query['app'], equals('examples/video.ncl'));
+      expect(query['playground'], equals('true'));
+      expect(query['ccws'], equals('true'));
+      expect(query['startMainAv'], equals('true'));
+      expect(query['mainAv'], equals('custom.mp4'));
+      expect(query['bounds'], equals('0,0,1920,1080'));
+      expect(query['breakpoints'], equals('4,8'));
+      expect(query['remoteDevices'], equals('ncl-360-vr,accessibility'));
+      expect(query['system.language'], equals('eng'));
+      expect(query['variables'], equals('{"custom":"val"}'));
+    });
+
+    test(
+        'loads sibling ginga_config.json and users without mutating Directory.current',
+        () async {
+      final savedCwd = Directory.current.path;
+      final tempDir =
+          Directory.systemTemp.createTempSync('ginga_config_sibling_test_');
+      try {
+        final appDir = Directory('${tempDir.path}/my_app')..createSync();
+        final appFile = File('${appDir.path}/main.ncl')
+          ..writeAsStringSync('<ncl/>');
+        File('${appDir.path}/users.json').writeAsStringSync(
+          '[{"id": "u1", "name": "Joao", "properties": {"age": 35}}]',
+        );
+        File('${appDir.path}/ginga_config.json').writeAsStringSync('''{
+          "mainAv": "https://example.com/sibling.mp4",
+          "startMainAv": true,
+          "ccws": true,
+          "users": "users.json",
+          "variables": {
+            "system.language": "eng",
+            "channel.num": "7"
+          }
+        }''');
+
+        final gingacc = GingaCC();
+        final cfg = await gingacc.loadConfig(
+          null,
+          appFile.path,
+          {
+            'variables': {'system.language': 'spa'}
+          },
+        );
+
+        expect(Directory.current.path, equals(savedCwd));
+        expect(cfg.app, equals(appFile.path));
+        expect(cfg.mainAv, equals('https://example.com/sibling.mp4'));
+        expect(cfg.startMainAv, isTrue);
+        expect(cfg.ccws, isTrue);
+        expect(cfg.users.getUser('u1')?.name, equals('Joao'));
+        expect(cfg.variables['system.language'], equals('spa'));
+        expect(cfg.variables['channel.num'], equals('7'));
       } finally {
+        Directory.current = savedCwd;
         tempDir.deleteSync(recursive: true);
       }
     });
 
     test(
-        'loads ginga_config.json from the same folder of the application file',
+        'resolves app directory target with sibling ginga_config.json without mutating cwd',
         () async {
+      final savedCwd = Directory.current.path;
       final tempDir =
-          Directory.systemTemp.createTempSync('ginga_config_app_folder_test_');
+          Directory.systemTemp.createTempSync('ginga_config_dir_target_');
       try {
-        final appDir = Directory('${tempDir.path}/app')..createSync();
+        final appDir = Directory('${tempDir.path}/folder_app')..createSync();
         final appFile = File('${appDir.path}/main.ncl')
           ..writeAsStringSync('<ncl/>');
         File('${appDir.path}/ginga_config.json').writeAsStringSync(
-            '{"mainAvSrc": "https://example.com/folder_custom.mp4", "startWithMainAv": true}');
+          '{"app": "main.ncl", "mainAv": "https://example.com/dir.mp4", "breakpoints": [10]}',
+        );
 
         final gingacc = GingaCC();
-        final config = await GingaConfig.fromJson(
-            'ginga_config.json', appFile.path, gingacc);
-        expect(
-            config.mainAvSrc, equals('https://example.com/folder_custom.mp4'));
-        expect(config.startWithMainAv, isTrue);
+        final cfg = await gingacc.loadConfig(null, appDir.path);
+
+        expect(Directory.current.path, equals(savedCwd));
+        expect(cfg.app, equals(appFile.path));
+        expect(cfg.mainAv, equals('https://example.com/dir.mp4'));
+        expect(cfg.breakpoints, equals([10]));
       } finally {
+        Directory.current = savedCwd;
         tempDir.deleteSync(recursive: true);
       }
+    });
+
+    test('helper parsers handle valid variants and reject malformed inputs', () {
+      expect(parseBoolFlag(null), isNull);
+      expect(parseBoolFlag(true), isTrue);
+      expect(parseBoolFlag(false), isFalse);
+      for (final truthy in ['true', 'TRUE', '1', 'yes', 'on', ' true ']) {
+        expect(parseBoolFlag(truthy), isTrue, reason: truthy);
+      }
+      for (final falsy in ['false', 'FALSE', '0', 'no', 'off', ' 0 ']) {
+        expect(parseBoolFlag(falsy), isFalse, reason: falsy);
+      }
+      expect(parseBoolFlag('maybe'), isNull);
+
+      expect(
+        parseBounds({'width': '1920'}),
+        equals(const (left: 0.0, top: 0.0, width: 1920.0, height: 720.0)),
+      );
+      expect(
+        parseBounds('{left: 5, top: 10, width: 800, height: 600}'),
+        equals(const (left: 5.0, top: 10.0, width: 800.0, height: 600.0)),
+      );
+      expect(
+        parseBounds('[1, "2", 640, 360]'),
+        equals(const (left: 1.0, top: 2.0, width: 640.0, height: 360.0)),
+      );
+      expect(
+        formatBounds(const (left: 0.5, top: 0.0, width: 1280.0, height: 720.5)),
+        equals('0.5,0,1280,720.5'),
+      );
+      for (final badBounds in <dynamic>[
+        {'x': 10},
+        {'width': 'nan_val'},
+        [1, 2, 3],
+        [1, 2, 3, 'bad'],
+        '10,20',
+        '10,20,foo,720',
+        42,
+      ]) {
+        expect(
+          () => parseBounds(badBounds),
+          throwsA(isA<FormatException>()),
+          reason: '$badBounds',
+        );
+      }
+
+      expect(parseBreakpoints(null), isEmpty);
+      expect(parseBreakpoints(''), isEmpty);
+      expect(parseBreakpoints('4, 8   15'), equals([4, 8, 15]));
+      expect(parseBreakpoints([3, '9']), equals([3, 9]));
+      expect(() => parseBreakpoints('4,bad'), throwsA(isA<FormatException>()));
+      expect(() => parseBreakpoints(['bad']), throwsA(isA<FormatException>()));
+
+      expect(
+        parseVariables(['system.language=eng', 'user.age=21']),
+        equals({'system.language': 'eng', 'user.age': '21'}),
+      );
+      expect(
+        parseVariables("{system: {language: 'spa'}, channel: {num: 9}}"),
+        equals({'system.language': 'spa', 'channel.num': '9'}),
+      );
+      expect(
+        parseVariables('system.language=fra,service.id=3'),
+        equals({'system.language': 'fra', 'service.id': '3'}),
+      );
+      for (final badVar in ['missing_eq', '=no_key', '[1,2]']) {
+        expect(
+          () => parseVariables(badVar),
+          throwsA(isA<FormatException>()),
+          reason: badVar,
+        );
+      }
+
+      expect(normalizeRemoteDeviceClass(' acessibility '), equals('accessibility'));
+      expect(
+        extractRemoteDevicesFromSrc(
+          'examples/main.ncl?remoteDevices=ncl-360-vr,acessibility#frag',
+        ),
+        equals(['ncl-360-vr', 'accessibility']),
+      );
+      expect(extractRemoteDevicesFromSrc('examples/main.ncl'), isEmpty);
+      expect(extractRemoteDevicesFromSrc(null), isEmpty);
+    });
+
+    test('copyWith, setVariable stream, toJson variants, and toString work accurately',
+        () async {
+      final base = GingaConfig(app: 'a.ncl');
+      final resized = base.copyWith(
+        bounds: const (left: 0, top: 0, width: 1920, height: 1080),
+        playground: true,
+      );
+      expect(resized.variables['system.screenSize'], equals('1920,1080'));
+      expect(resized.variables['system.screenGraphicSize'], equals('1920,1080'));
+      expect(resized.playground, isTrue);
+
+      final customVars = base.copyWith(
+        bounds: const (left: 0, top: 0, width: 1920, height: 1080),
+        variables: {'system.screenSize': 'custom', 'system.language': 'eng'},
+      );
+      expect(customVars.variables['system.screenSize'], equals('custom'));
+
+      final events = <({String name, String value, String? userId})>[];
+      final sub = base.onVariableChanged.listen(events.add);
+      base.setVariable('user.age', '33', userId: 'u1');
+      await sub.cancel();
+      expect(base.variables['user.age'], equals('33'));
+      expect(events, equals([(name: 'user.age', value: '33', userId: 'u1')]));
+
+      final fullMap = resized.toJsonMap(includeDefaults: true);
+      expect(fullMap['ccws'], isFalse);
+      expect(fullMap['startMainAv'], isFalse);
+      expect(fullMap['mainAv'], equals(GingaConfig.defaultMainAv));
+      expect(resized.toJson(pretty: true), contains('\n  "app": "a.ncl"'));
+      expect(resized.toString(), contains('playground: true'));
+    });
+
+    test('fromMap and decodeJsonToMap validate types, quotes, and HTTP relative paths',
+        () async {
+      for (final invalidMap in <Map<String, dynamic>>[
+        {'app': 123},
+        {'mainAv': 456},
+        {'ccws': 'not_a_bool'},
+        {'playground': 'invalid'},
+        {'startMainAv': 'invalid'},
+      ]) {
+        await expectLater(
+          () => GingaConfig.fromMap(invalidMap),
+          throwsA(isA<FormatException>()),
+          reason: '$invalidMap',
+        );
+      }
+
+      final unquoted = await GingaConfig.fromJson(
+        '\'{"app": "quoted.ncl", "playground": true}\'',
+      );
+      expect(unquoted.app, equals('quoted.ncl'));
+      expect(unquoted.playground, isTrue);
+
+      await expectLater(
+        () => GingaConfig.fromJson('[1, 2, 3]'),
+        throwsA(isA<FormatException>()),
+      );
+      await expectLater(
+        () => GingaConfig.fromJson('/nonexistent_path/ginga_config.json'),
+        throwsA(isA<FormatException>()),
+      );
+
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((req) {
+        if (req.uri.path == '/apps/demo/ginga_config.json') {
+          req.response
+            ..statusCode = 200
+            ..write('{"app": "sub/main.ncl", "users": "users.json"}');
+        } else if (req.uri.path == '/apps/demo/users.json') {
+          req.response
+            ..statusCode = 200
+            ..write('[{"id": "u9", "name": "HttpUser"}]');
+        } else {
+          req.response.statusCode = 404;
+        }
+        req.response.close();
+      });
+
+      final httpCfgUrl =
+          'http://127.0.0.1:${server.port}/apps/demo/ginga_config.json';
+      final httpCfg = await GingaConfig.fromJson(httpCfgUrl);
+      expect(
+        httpCfg.app,
+        equals('http://127.0.0.1:${server.port}/apps/demo/sub/main.ncl'),
+      );
+      expect(httpCfg.users.getUser('u9')?.name, equals('HttpUser'));
+    });
+
+    test(
+        'loadConfig resolves directory fallbacks (index.ncl, single .ncl) and ccws default',
+        () async {
+      final tempDir =
+          Directory.systemTemp.createTempSync('ginga_dir_fallbacks_');
+      addTearDown(() {
+        if (tempDir.existsSync()) {
+          tempDir.deleteSync(recursive: true);
+        }
+      });
+
+      final indexDir = Directory('${tempDir.path}/with_index')..createSync();
+      final indexFile = File('${indexDir.path}/index.ncl')
+        ..writeAsStringSync('<ncl/>');
+
+      final singleDir = Directory('${tempDir.path}/with_single')..createSync();
+      final singleFile = File('${singleDir.path}/custom_only.ncl')
+        ..writeAsStringSync('<ncl/>');
+
+      final explicitFalseDir = Directory('${tempDir.path}/ccws_off')
+        ..createSync();
+      final explicitFalseApp = File('${explicitFalseDir.path}/main.ncl')
+        ..writeAsStringSync('<ncl/>');
+      File('${explicitFalseDir.path}/ginga_config.json')
+          .writeAsStringSync('{"ccws": false}');
+
+      final cc = GingaCC();
+      final cfgIndex = await cc.loadConfig(null, indexDir.path);
+      expect(cfgIndex.app, equals(indexFile.path));
+      expect(cfgIndex.ccws, isTrue);
+
+      final cfgSingle = await cc.loadConfig(null, singleDir.path);
+      expect(cfgSingle.app, equals(singleFile.path));
+      expect(cfgSingle.ccws, isTrue);
+
+      final cfgCcwsOff = await cc.loadConfig(null, explicitFalseApp.path);
+      expect(cfgCcwsOff.app, equals(explicitFalseApp.path));
+      expect(cfgCcwsOff.ccws, isFalse);
     });
   });
 }

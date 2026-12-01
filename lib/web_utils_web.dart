@@ -2,12 +2,35 @@ import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
 import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:gingacc/ginga_config.dart';
 import 'package:web/web.dart' as web;
 
 import 'arg_parsers.dart';
 import 'web_utils_web_tv30_testbed.dart' deferred as tv30_testbed;
 
 export 'arg_parsers.dart' show buildGingaBrowserUrl;
+
+const Map<String, List<String>> _sessionStorageAliases = {
+  'config': ['GINGA_config', 'GINGA_CONFIG'],
+  'app': ['GINGA_app', 'GINGA_APP'],
+  'playground': ['GINGA_playground', 'GINGA_PLAYGROUND'],
+  'ccws': ['GINGA_ccws', 'GINGA_CCWS'],
+  'breakpoints': ['GINGA_breakpoints', 'GINGA_BREAKPOINTS'],
+  'bounds': ['GINGA_bounds', 'GINGA_BOUNDS'],
+  'variables': ['GINGA_variables', 'GINGA_VARIABLES'],
+  'users': ['GINGA_users', 'GINGA_USERS'],
+  'mainAv': ['GINGA_mainAv', 'GINGA_MAINAV'],
+  'startMainAv': ['GINGA_startMainAv', 'GINGA_STARTMAINAV'],
+  'remoteDevices': ['GINGA_remoteDevices', 'GINGA_REMOTEDEVICES'],
+};
+
+Uri? getCurrentWebUri() {
+  try {
+    return Uri.parse(web.window.location.href);
+  } catch (_) {
+    return null;
+  }
+}
 
 String? _getSessionStorageItem(String key) {
   try {
@@ -24,101 +47,61 @@ String? _getSessionStorageItem(String key) {
   return null;
 }
 
-String? _extractAppFromObject(JSObject? obj) {
-  if (obj == null) return null;
-  for (final prop in const ['app', 'currentApp', 'appPath']) {
-    if (obj.hasProperty(prop.toJS).toDart) {
-      final val = obj.getProperty<JSAny?>(prop.toJS)?.dartify()?.toString();
-      if (val != null && val.isNotEmpty) return val;
-    }
-  }
-  return null;
-}
-
-Map<String, String> _fragmentParams(Uri uri) {
-  if (!uri.hasFragment || !uri.fragment.contains('=')) return const {};
-  try {
-    return Uri.parse('http://dummy/?${uri.fragment}').queryParameters;
-  } catch (_) {
-    return const {};
+void _extractHostObject(JSObject? obj, Map<String, dynamic> target) {
+  if (obj == null) return;
+  for (final key in GingaConfig.launchKeys) {
+    if (target.containsKey(key)) continue;
+    try {
+      if (obj.hasProperty(key.toJS).toDart) {
+        final val = obj.getProperty<JSAny?>(key.toJS)?.dartify();
+        if (val != null && val.toString().trim().isNotEmpty) {
+          target[key] = val;
+        }
+      }
+    } catch (_) {}
   }
 }
 
-String? getGingaApp() {
-  const appKeys = ['ginga_app', 'app', 'src', 'appSrc'];
-  try {
-    final uri = Uri.parse(web.window.location.href);
-    final queryApp = lookupQueryParam(uri.queryParameters, appKeys) ??
-        lookupQueryParam(_fragmentParams(uri), appKeys);
-    if (queryApp != null) return queryApp;
-  } catch (_) {}
+Map<String, dynamic> getWebHostConfigOverrides() {
+  final overrides = <String, dynamic>{};
+
   try {
     for (final name in const ['Ginga', 'GingaApp']) {
       if (web.window.hasProperty(name.toJS).toDart) {
-        final val =
-            _extractAppFromObject(web.window.getProperty<JSObject?>(name.toJS));
-        if (val != null && val.isNotEmpty) return val;
+        _extractHostObject(
+          web.window.getProperty<JSObject?>(name.toJS),
+          overrides,
+        );
       }
     }
   } catch (_) {}
+
   try {
     final parent = web.window.parent;
     if (parent != null && parent != web.window) {
       for (final name in const ['Ginga', 'GingaApp']) {
         if (parent.hasProperty(name.toJS).toDart) {
-          final val =
-              _extractAppFromObject(parent.getProperty<JSObject?>(name.toJS));
-          if (val != null && val.isNotEmpty) return val;
+          _extractHostObject(
+            parent.getProperty<JSObject?>(name.toJS),
+            overrides,
+          );
         }
       }
-      final parentSessionVal = parent.sessionStorage.getItem('GINGA_APP');
-      if (parentSessionVal != null && parentSessionVal.isNotEmpty) {
-        return parentSessionVal;
+    }
+  } catch (_) {}
+
+  for (final entry in _sessionStorageAliases.entries) {
+    if (overrides.containsKey(entry.key)) continue;
+    for (final storageKey in entry.value) {
+      final raw = _getSessionStorageItem(storageKey);
+      if (raw != null && raw.trim().isNotEmpty) {
+        overrides[entry.key] = raw.trim();
+        break;
       }
     }
-  } catch (_) {}
-  return null;
-}
-
-bool? getGingaPlayground() {
-  try {
-    final uri = Uri.parse(web.window.location.href);
-    if (uri.path.contains('/playground')) {
-      return true;
-    }
-    final query = uri.queryParameters;
-    if (query.containsKey('playground') ||
-        query.containsKey('ginga_playground')) {
-      final val = query['playground'] ?? query['ginga_playground'];
-      return parseBoolFlag(val) ?? true;
-    }
-    final cleanPath = uri.path.replaceAll(RegExp(r'/index\.html$'), '');
-    if (cleanPath.endsWith('/gingaf') ||
-        cleanPath.endsWith('/gingaf/') ||
-        cleanPath.endsWith('/player') ||
-        cleanPath.endsWith('/player/')) {
-      return false;
-    }
-  } catch (_) {}
-  try {
-    return parseBoolFlag(_getSessionStorageItem('GINGA_PLAYGROUND'));
-  } catch (_) {}
-  return null;
-}
-
-List<String>? getGingaRemoteDevices() {
-  String? raw;
-  try {
-    final uri = Uri.parse(web.window.location.href);
-    raw = lookupQueryParam(uri.queryParameters, remoteDeviceParamKeys) ??
-        lookupQueryParam(_fragmentParams(uri), remoteDeviceParamKeys);
-  } catch (_) {}
-  if (raw == null || raw.isEmpty) {
-    try {
-      raw = _getSessionStorageItem('GINGA_REMOTE_DEVICES');
-    } catch (_) {}
   }
-  return parseRemoteDevices(raw);
+
+  return overrides;
 }
 
 String? lastSyncedBrowserUrl;
@@ -151,9 +134,12 @@ void notifyParentAppExited() {
 bool isTv30Testbed() {
   try {
     final query = Uri.parse(web.window.location.href).queryParameters;
-    if (parseBoolFlag(query['tv30']) == true ||
-        parseBoolFlag(query['overlay']) == true ||
-        parseBoolFlag(query['transparent']) == true) {
+    final tv30Param = query['tv30testbed'];
+    final overlayParam = query['overlay'];
+    if ((tv30Param != null &&
+            (tv30Param.isEmpty || parseBoolFlag(tv30Param) == true)) ||
+        (overlayParam != null &&
+            (overlayParam.isEmpty || parseBoolFlag(overlayParam) == true))) {
       return true;
     }
     final parent = web.window.parent;

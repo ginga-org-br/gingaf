@@ -118,15 +118,15 @@ const server = http.createServer((req, res) => {
   const parsed = url.parse(req.url, true);
   const pathname = decodeURIComponent(parsed.pathname || '/');
 
-  const hasPlaygroundParam = parsed.query && (
-    parsed.query.playground !== undefined ||
-    parsed.query.ginga_playground !== undefined
-  );
+  const playgroundQuery = parsed.query ? parsed.query.playground : undefined;
+  const wantsPlayground =
+    playgroundQuery !== undefined &&
+    String(playgroundQuery).toLowerCase() !== 'false' &&
+    String(playgroundQuery) !== '0';
 
-  if (hasPlaygroundParam && !pathname.includes('/playground')) {
+  if (wantsPlayground && !pathname.includes('/playground')) {
     const remainingQuery = { ...parsed.query };
     delete remainingQuery.playground;
-    delete remainingQuery.ginga_playground;
     const searchParams = new URLSearchParams(remainingQuery).toString();
     const targetUrl = '/gingaf/playground/' + (searchParams ? '?' + searchParams : '');
     res.writeHead(302, { 'Location': targetUrl });

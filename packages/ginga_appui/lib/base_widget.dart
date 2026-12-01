@@ -272,18 +272,17 @@ abstract class MediaState<T extends BaseWidget> extends State<T> {
     final parentNcl = NclWidget.maybeOf(context);
     final parentBounds = parentNcl?.bounds;
     final size = MediaQuery.maybeOf(context)?.size;
-    final configBounds = document?.config.graphicPlaneBounds;
+    final configBounds = document?.config.bounds;
     final planeWidth =
         parentBounds?.width ?? size?.width ?? (configBounds?.width ?? 1280.0);
     final planeHeight =
         parentBounds?.height ?? size?.height ?? (configBounds?.height ?? 720.0);
     final logicalWidth = (parentNcl != null && parentNcl.widget.media == null)
-        ? (configBounds?.width ??
-            parentNcl.widget.gingacc.config.graphicPlaneBounds.width)
+        ? (configBounds?.width ?? parentNcl.widget.gingacc.config.bounds.width)
         : 0.0;
     final logicalHeight = (parentNcl != null && parentNcl.widget.media == null)
         ? (configBounds?.height ??
-            parentNcl.widget.gingacc.config.graphicPlaneBounds.height)
+            parentNcl.widget.gingacc.config.bounds.height)
         : 0.0;
 
     double left, top, width, height;

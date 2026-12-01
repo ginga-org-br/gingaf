@@ -62,9 +62,13 @@
 <body>
   <div id="ginga-container"></div>
   <script>
-    if (window.parent === window && !location.search.includes('tv30') && !location.search.includes('transparent') && !location.search.includes('overlay')) {
-      document.body.style.backgroundColor = '#000000';
-    }
+    (function () {
+      const q = new URLSearchParams(location.search);
+      const isTruthy = (k) => q.has(k) && !['false', '0', 'no', 'off'].includes((q.get(k) || '').trim().toLowerCase());
+      if (window.parent === window && !isTruthy('tv30testbed') && !isTruthy('overlay')) {
+        document.body.style.backgroundColor = '#000000';
+      }
+    })();
   </script>
   <script>
     var serviceWorkerVersion = null;

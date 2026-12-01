@@ -97,7 +97,7 @@ class RemoteDevicePlayerWidgetState extends State<RemoteDevicePlayerWidget> {
         rawSrc.startsWith('/')) {
       return rawSrc;
     }
-    final base = widget.baseDirSrc ?? widget.gingacc.config.appSrc;
+    final base = widget.baseDirSrc ?? widget.gingacc.config.app;
     if (base != null && base.isNotEmpty) {
       final normalizedBase = base.replaceAll('\\', '/');
       if (!isHttpUri(normalizedBase) && !normalizedBase.startsWith('file:')) {

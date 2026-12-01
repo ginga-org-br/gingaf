@@ -151,7 +151,7 @@ void main() {
       (WidgetTester tester) async {
     final gingacc = GingaCC(
       config: GingaConfig(
-        systemVariables: {'system.language': 'por'},
+        variables: {'system.language': 'por'},
       ),
     );
 
@@ -194,7 +194,7 @@ void main() {
       (WidgetTester tester) async {
     final gingacc = GingaCC(
       config: GingaConfig(
-        systemVariables: {'system.language': 'por'},
+        variables: {'system.language': 'por'},
       ),
     );
 
@@ -275,7 +275,7 @@ void main() {
       (WidgetTester tester) async {
     final gingacc = GingaCC(
       config: GingaConfig(
-        systemVariables: {'system.language': 'por'},
+        variables: {'system.language': 'por'},
       ),
     );
 

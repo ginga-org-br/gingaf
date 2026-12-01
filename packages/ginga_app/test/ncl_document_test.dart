@@ -69,7 +69,8 @@ void main() {
     doc1.tick(1200);
     doc1.checkpointToGingaCC();
 
-    expect(doc1.getPropertyValue(doc1.getMediaById('m1')!, 'caption'), 'updated');
+    expect(
+        doc1.getPropertyValue(doc1.getMediaById('m1')!, 'caption'), 'updated');
     expect(gingacc.getAppContextSnapshot('persistApp'), isNotNull);
 
     final doc2 = NclDocument.fromContent(
@@ -81,7 +82,8 @@ void main() {
     expect(doc2.recoverFromGingaCC(), isTrue);
     expect(doc2.virtualClock, 1200);
     expect(doc2.getMediaById('m1')!.getMainState(), NclStateType.occurring);
-    expect(doc2.getPropertyValue(doc2.getMediaById('m1')!, 'caption'), 'updated');
+    expect(
+        doc2.getPropertyValue(doc2.getMediaById('m1')!, 'caption'), 'updated');
   });
   group('NclDocument from nodes Tests', () {
     test('tick increments virtual clock', () {
@@ -195,9 +197,9 @@ void main() {
       }
     });
 
-    test('NclDocument loads systemVariables from GingaConfig', () async {
+    test('NclDocument loads variables from GingaConfig', () async {
       final config = await GingaConfig.fromJson(
-        '{"systemVariables": {"system.language": "fra", "channel.key": "ch1"}}',
+        '{"variables": {"system.language": "fra", "channel.key": "ch1"}}',
       );
       final gingacc = GingaCC(config: config);
       final doc = NclDocument.fromContent(
@@ -212,11 +214,11 @@ void main() {
     });
 
     test(
-        'NclDocument.fromSrc loads config with systemVariables from configSrc raw JSON',
+        'NclDocument.fromSrc loads config with variables from configSrc raw JSON',
         () async {
       final gingacc = GingaCC(
         config: await GingaConfig.fromJson(
-            '{"userDataJson": "users.json", "systemVariables": {"system.language": "spa", "user.pref": "dark"}}'),
+            '{"users": "users.json", "variables": {"system.language": "spa", "user.pref": "dark"}}'),
       );
       final doc = NclDocument.fromContent(
         '<ncl><body><port id="p1" component="m1"/><media id="m1" src="m1.mp4"/></body></ncl>',

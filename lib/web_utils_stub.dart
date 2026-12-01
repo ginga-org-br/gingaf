@@ -2,11 +2,9 @@ import 'arg_parsers.dart';
 
 export 'arg_parsers.dart' show buildGingaBrowserUrl;
 
-String? getGingaApp() => null;
+Uri? getCurrentWebUri() => null;
 
-bool? getGingaPlayground() => null;
-
-List<String>? getGingaRemoteDevices() => null;
+Map<String, dynamic> getWebHostConfigOverrides() => const {};
 
 String? lastSyncedBrowserUrl;
 

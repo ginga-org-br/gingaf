@@ -2,10 +2,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:material_ui/material_ui.dart';
 import 'package:get_it/get_it.dart';
 import 'package:gingacc/gingacc.dart';
 import 'package:logging/logging.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:plugins/plugins_registry.dart';
 import 'package:video_player_media_kit/video_player_media_kit.dart';
 
@@ -48,11 +48,27 @@ void main(List<String> args) async {
     registerAllPlugins(GetIt.instance);
   } catch (_) {}
 
-  final parsedArgs = GingaArgs.parse(args);
+  final gingacc = GingaCC();
+  final GingaLaunchResult launch;
+  try {
+    launch = await resolveGingaConfig(gingacc: gingacc, args: args);
+  } on FormatException catch (e) {
+    _logger.severe('Invalid launch configuration: ${e.message}');
+    if (!kIsWeb) {
+      stderr.writeln('Error: ${e.message}\n');
+      stderr.write(gingaUsageMessage);
+      exit(1);
+    }
+    return;
+  }
 
-  if (!kIsWeb && parsedArgs.isStandaloneRemoteDevice) {
-    final gingacc = GingaCC();
-    final deviceClass = parsedArgs.remoteDevices!.first;
+  if (!kIsWeb && launch.isHelpRequested) {
+    stdout.write(gingaUsageMessage);
+    exit(0);
+  }
+
+  if (!kIsWeb && launch.isStandaloneRemoteDevice) {
+    final deviceClass = gingacc.config.remoteDevices.first;
     final remoteKey = GlobalKey<RemoteDevicePlayerWidgetState>();
     runApp(
       MaterialApp(
@@ -113,14 +129,10 @@ void main(List<String> args) async {
     return;
   }
 
-  if (!kIsWeb && parsedArgs.hasNoLaunchTarget) {
-    _logger.severe('both APP and CONFIG are empty, exiting');
+  if (!kIsWeb && launch.hasNoLaunchTarget) {
+    stderr.write(gingaUsageMessage);
     exit(1);
   }
-
-  final gingacc = GingaCC();
-  await gingacc.loadConfig(parsedArgs.config, parsedArgs.app);
-  gingacc.config = parsedArgs.applyToConfig(gingacc.config);
 
   _logger.info(gingacc.config.toString());
 
@@ -164,6 +176,5 @@ void main(List<String> args) async {
   runApp(Ginga(
     key: gingaKey,
     gingacc: gingacc,
-    args: parsedArgs,
   ));
 }

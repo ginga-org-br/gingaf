@@ -9,41 +9,55 @@ import 'package:plugins/ncl360_math.dart';
 
 void main() {
   group('Standalone Multi-Device Remote Player Tests', () {
-    test('parses standalone remote player CLI flag (--remote-device) without URL param',
-        () {
+    test(
+        'parses standalone remote player CLI flag (--remoteDevices) and env/web params',
+        () async {
       expect(ssdpDefaultPort, 1900);
       expect(
         ssdpSearchTarget,
         'urn:schemas-sbtvd-org:service:TV3.0WebServices:1',
       );
 
-      final parsed = parseArgsCliAndEnv(
-        ['--remote-device=ncl-360-vr'],
-        {},
+      final parsed = await resolveGingaConfig(
+        args: ['--remoteDevices=ncl-360-vr'],
+        environment: {},
+        dartDefines: {},
+        isWeb: false,
       );
-      expect(parsed.remoteDevices, ['ncl-360-vr']);
+      expect(parsed.config.remoteDevices, ['ncl-360-vr']);
+      expect(parsed.isStandaloneRemoteDevice, isTrue);
 
-      final parsedEnv = parseArgsCliAndEnv(
-        [],
-        {
-          'GINGA_REMOTE_DEVICE': 'accessibility',
+      final parsedEnv = await resolveGingaConfig(
+        args: [],
+        environment: {
+          'GINGA_remoteDevices': 'accessibility',
         },
+        dartDefines: {},
+        isWeb: false,
       );
-      expect(parsedEnv.remoteDevices, ['accessibility']);
+      expect(parsedEnv.config.remoteDevices, ['accessibility']);
 
-      final parsedMulti = parseArgsCliAndEnv(
-        ['--remote-devices=ncl-360-vr,acessibility'],
-        {},
+      final parsedMulti = await resolveGingaConfig(
+        args: ['--remoteDevices=ncl-360-vr,accessibility'],
+        environment: {},
+        dartDefines: {},
+        isWeb: false,
       );
-      expect(parsedMulti.remoteDevices, ['ncl-360-vr', 'accessibility']);
+      expect(parsedMulti.config.remoteDevices, ['ncl-360-vr', 'accessibility']);
 
-      final parsedMultiUrlEnv = parseArgsCliAndEnv(
-        [],
-        {
-          'remote-devices': 'ncl-360-vr,acessibility',
-        },
+      final parsedMultiWeb = await resolveGingaConfig(
+        args: [],
+        environment: {},
+        dartDefines: {},
+        webUri: Uri.parse(
+          'http://localhost:5173/playground?remoteDevices=ncl-360-vr,accessibility',
+        ),
+        isWeb: true,
       );
-      expect(parsedMultiUrlEnv.remoteDevices, ['ncl-360-vr', 'accessibility']);
+      expect(
+        parsedMultiWeb.config.remoteDevices,
+        ['ncl-360-vr', 'accessibility'],
+      );
     });
 
     test(
@@ -109,7 +123,8 @@ void main() {
       expect(aliveMsg, contains('NTS: ssdp:alive'));
       expect(
         aliveMsg,
-        contains('LOCATION: http://127.0.0.1:${mainScreenCc.ccws.port}/manifest'),
+        contains(
+            'LOCATION: http://127.0.0.1:${mainScreenCc.ccws.port}/manifest'),
       );
       expect(aliveMsg, contains('CACHE-CONTROL: max-age=1800'));
 

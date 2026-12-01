@@ -133,7 +133,7 @@ class HtmlWidgetState extends MediaState<HtmlWidget> {
     try {
       final ctx = widget.appContext;
       final gingacc = widget.gingacc;
-      await gingacc.ccws.start(enableSsdp: !gingacc.config.enablePlayground);
+      await gingacc.ccws.start(enableSsdp: !gingacc.config.playground);
       assert(gingacc.ccws.isRunning);
       final base = (widget.media?.uri.isNotEmpty == true)
           ? widget.media!.uri

@@ -72,8 +72,8 @@ void main() {
 
       final gingacc = GingaCC(
         config: GingaConfig(
-          enablePlayground: true,
-          appSrc: null,
+          playground: true,
+          app: null,
         ),
       );
 
@@ -90,8 +90,7 @@ void main() {
       await tester.tap(find.byKey(const Key('catalog_select')));
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.byKey(const Key('catalog_grid_dialog')), findsOneWidget);
-      expect(
-          find.byKey(const Key('no_running_app_placeholder')), findsNothing);
+      expect(find.byKey(const Key('no_running_app_placeholder')), findsNothing);
       final catalogRect =
           tester.getRect(find.byKey(const Key('catalog_grid_dialog')));
       expect(catalogRect.left, equals(0.0));
@@ -104,7 +103,7 @@ void main() {
           tester.state<PlaygroundEditorState>(find.byType(PlaygroundEditor));
       expect(editorState.effectiveContent, contains('my_lua_demo'));
       expect(
-        gingacc.config.appSrc,
+        gingacc.config.app,
         equals(resolveCatalogExampleUrl('lua_demo.ncl')),
       );
       expect(
@@ -130,8 +129,8 @@ void main() {
 
       final gingacc = GingaCC(
         config: GingaConfig(
-          enablePlayground: true,
-          appSrc: 'examples/video.ncl',
+          playground: true,
+          app: 'examples/video.ncl',
         ),
       );
 
@@ -176,7 +175,8 @@ void main() {
       }''');
       File('${tempDir.path}/ginga.org.br/media_nclua.ncl')
         ..parent.createSync(recursive: true)
-        ..writeAsStringSync('<ncl><body><port id="p0" component="lua"/><media id="lua" src="media_nclua.lua"/></body></ncl>');
+        ..writeAsStringSync(
+            '<ncl><body><port id="p0" component="lua"/><media id="lua" src="media_nclua.lua"/></body></ncl>');
       File('${tempDir.path}/ginga.org.br/media_nclua.lua')
           .writeAsStringSync("canvas:attrColor('blue')\ncanvas:flush()\n");
       catalogExamplesBaseUrl = tempDir.uri.toString();
@@ -184,8 +184,8 @@ void main() {
       final appUrl = resolveCatalogExampleUrl('ginga.org.br/media_nclua.ncl');
       final gingacc = GingaCC(
         config: GingaConfig(
-          enablePlayground: true,
-          appSrc: appUrl,
+          playground: true,
+          app: appUrl,
         ),
       );
 
@@ -201,13 +201,14 @@ void main() {
 
       final editorState =
           tester.state<PlaygroundEditorState>(find.byType(PlaygroundEditor));
-      expect(editorState.effectiveContent, contains("canvas:attrColor('blue')"));
+      expect(
+          editorState.effectiveContent, contains("canvas:attrColor('blue')"));
 
       await tester.pumpWidget(const SizedBox());
     });
 
     testWidgets(
-        'applies ginga_config.json mainAvSrc when selecting sbtvd example in playground',
+        'applies ginga_config.json mainAv when selecting sbtvd example in playground',
         (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1920, 1080);
       tester.view.devicePixelRatio = 1.0;
@@ -241,13 +242,13 @@ void main() {
           </body>
         </ncl>''');
       File('${tempDir.path}/sbtvd/ginga_config.json').writeAsStringSync(
-          '{"mainAvSrc": "https://flutter.github.io/assets-for-api-docs/assets/videos/bee.mp4"}');
+          '{"mainAv": "https://flutter.github.io/assets-for-api-docs/assets/videos/bee.mp4"}');
       catalogExamplesBaseUrl = tempDir.uri.toString();
 
       final gingacc = GingaCC(
         config: GingaConfig(
-          enablePlayground: true,
-          appSrc: null,
+          playground: true,
+          app: null,
         ),
       );
 
@@ -261,7 +262,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
 
       expect(
-        gingacc.config.mainAvSrc,
+        gingacc.config.mainAv,
         equals(
             'https://flutter.github.io/assets-for-api-docs/assets/videos/bee.mp4'),
       );
@@ -282,30 +283,34 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
-    test('parseArgsCliAndEnv parses playground without app', () {
-      final parsed = parseArgsCliAndEnv(['--playground']);
-      expect(parsed.playground, isTrue);
-      expect(parsed.app, isNull);
+    test('resolveGingaConfig parses playground without app', () async {
+      final parsed = await resolveGingaConfig(
+        args: ['--playground'],
+        environment: {},
+      );
+      expect(parsed.config.playground, isTrue);
+      expect(parsed.config.app, isNull);
     });
 
-    test('parseArgsCliAndEnv parses playground with app', () {
-      final parsed =
-          parseArgsCliAndEnv(['--playground', '--app=examples/video.ncl']);
-      expect(parsed.playground, isTrue);
-      expect(parsed.app, equals('examples/video.ncl'));
+    test('resolveGingaConfig parses playground with app', () async {
+      final parsed = await resolveGingaConfig(
+        args: ['--playground', '--app=examples/video.ncl'],
+        environment: {},
+      );
+      expect(parsed.config.playground, isTrue);
+      expect(parsed.config.app, equals('examples/video.ncl'));
     });
 
-    test('buildGingaBrowserUrl updates app and remote-devices query params',
-        () {
+    test('buildGingaBrowserUrl updates app and remoteDevices query params', () {
       final updated = buildGingaBrowserUrl(
         'http://localhost:8080/playground',
-        'multidevice/multidevice_vlibras_vr360.ncl?remote-devices=ncl-360-vr,acessibility',
+        'multidevice/multidevice_vlibras_vr360.ncl?remoteDevices=ncl-360-vr,accessibility',
         resolvedAppUrl:
-            'http://localhost:8080/examples/multidevice/multidevice_vlibras_vr360.ncl?remote-devices=ncl-360-vr,acessibility',
+            'http://localhost:8080/examples/multidevice/multidevice_vlibras_vr360.ncl?remoteDevices=ncl-360-vr,accessibility',
       );
       expect(
         updated,
-        'http://localhost:8080/playground?app=http://localhost:8080/examples/multidevice/multidevice_vlibras_vr360.ncl&remote-devices=ncl-360-vr,acessibility',
+        'http://localhost:8080/playground?app=http://localhost:8080/examples/multidevice/multidevice_vlibras_vr360.ncl&remoteDevices=ncl-360-vr,accessibility',
       );
       final uri = Uri.parse(updated);
       expect(
@@ -313,8 +318,8 @@ void main() {
         'http://localhost:8080/examples/multidevice/multidevice_vlibras_vr360.ncl',
       );
       expect(
-        uri.queryParameters['remote-devices'],
-        'ncl-360-vr,acessibility',
+        uri.queryParameters['remoteDevices'],
+        'ncl-360-vr,accessibility',
       );
     });
 
@@ -354,8 +359,8 @@ void main() {
 
       final gingacc = GingaCC(
         config: GingaConfig(
-          enablePlayground: false,
-          appSrc: null,
+          playground: false,
+          app: null,
         ),
       );
 
@@ -429,8 +434,8 @@ void main() {
 
       final gingacc = GingaCC(
         config: GingaConfig(
-          enablePlayground: true,
-          appSrc: null,
+          playground: true,
+          app: null,
         ),
       );
 
@@ -504,8 +509,8 @@ void main() {
         addTearDown(tester.view.resetDevicePixelRatio);
 
         final config = GingaConfig(
-          enablePlayground: true,
-          appSrc: examplePath,
+          playground: true,
+          app: examplePath,
         );
         final gingacc = GingaCC(config: config);
 

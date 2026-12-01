@@ -292,8 +292,7 @@ class SsdpClient {
             final fallbackHostPort = parsedLoc != null
                 ? '${parsedLoc.host}:${parsedLoc.hasPort ? parsedLoc.port : 44642}'
                 : '127.0.0.1:44642';
-            final baseUrl =
-                lowerHeaders['server-baseurl'] ?? fallbackHostPort;
+            final baseUrl = lowerHeaders['server-baseurl'] ?? fallbackHostPort;
             results.add(
               SsdpDiscoveredReceiver(
                 location: location,

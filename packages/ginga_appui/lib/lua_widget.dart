@@ -698,7 +698,7 @@ class LuaWidgetState extends MediaState<LuaWidget> {
     super.initState();
     parseProperties(widget.media);
 
-    final parentBounds = widget.document?.config.graphicPlaneBounds;
+    final parentBounds = widget.document?.config.bounds;
     final planeW = parentBounds?.width ?? 1280.0;
     final planeH = parentBounds?.height ?? 720.0;
     final resolvedW = resolveDim(widthStr, planeW);
@@ -892,7 +892,7 @@ class LuaWidgetState extends MediaState<LuaWidget> {
 
   @override
   Widget buildWidgetContent(BuildContext context) {
-    final configBounds = widget.document?.config.graphicPlaneBounds;
+    final configBounds = widget.document?.config.bounds;
     final planeW = configBounds?.width ?? 1280.0;
     final planeH = configBounds?.height ?? 720.0;
     final curW = resolveDim(widthStr, planeW);

@@ -48,12 +48,14 @@ class AVWidgetState<T extends AVWidget> extends MediaState<T> {
           return v == 'true' || v == '1';
         }
       }
-      final attr =
-          (m.rawAttributes['loop'] ?? m.rawAttributes['isLooping'])?.trim().toLowerCase();
+      final attr = (m.rawAttributes['loop'] ?? m.rawAttributes['isLooping'])
+          ?.trim()
+          .toLowerCase();
       if (attr == 'true' || attr == '1') return true;
     }
     return false;
   }
+
   bool get notifyCompletion => !isLooping;
   bool get isPaused => _isPaused;
 

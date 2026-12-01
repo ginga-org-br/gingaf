@@ -17,9 +17,9 @@ void main() {
 
     final cc = GingaCC();
     cc.config = GingaConfig(
-      appSrc: 'examples/multidevice/multidevice_vlibras_vr360.ncl',
-      enablePlayground: true,
-      startWithCCWS: true,
+      app: 'examples/multidevice/multidevice_vlibras_vr360.ncl',
+      playground: true,
+      ccws: true,
     );
     addTearDown(() async {
       cc.clearRemoteDevices();
@@ -47,7 +47,8 @@ void main() {
       find.byKey(const Key('monaco_add_remote_device_button')),
       findsOneWidget,
     );
-    expect(find.byKey(const Key('playground_multidevice_column')), findsNothing);
+    expect(
+        find.byKey(const Key('playground_multidevice_column')), findsNothing);
 
     final editorSizeBefore =
         tester.getSize(find.byKey(const Key('flutter_monaco_widget')));
@@ -91,7 +92,8 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
 
-    expect(find.byKey(const Key('playground_main_player_pane')), findsOneWidget);
+    expect(
+        find.byKey(const Key('playground_main_player_pane')), findsOneWidget);
     expect(find.byKey(const Key('playground_companions_pane')), findsOneWidget);
     expect(find.byType(NclWidget), findsOneWidget);
     expect(find.byType(Scene360Widget), findsOneWidget);
@@ -152,7 +154,8 @@ void main() {
       NclStateType.sleeping,
     );
 
-    expect(mainDoc.getMediaById('tvAck')?.getMainState(), NclStateType.sleeping);
+    expect(
+        mainDoc.getMediaById('tvAck')?.getMainState(), NclStateType.sleeping);
     vlibrasRemote.sendSelectionTransition();
     await tester.pump();
     expect(
@@ -227,7 +230,7 @@ void main() {
   });
 
   testWidgets(
-      'initialRemoteDevices (?remote-devices=ncl-360-vr,acessibility) opens remote devices first before starting main application',
+      'GingaConfig remoteDevices (?remoteDevices=ncl-360-vr,accessibility) opens remote devices first before starting main application',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(1440, 900);
     tester.view.devicePixelRatio = 1.0;
@@ -236,9 +239,10 @@ void main() {
 
     final cc = GingaCC();
     cc.config = GingaConfig(
-      appSrc: 'examples/multidevice/multidevice_vlibras_vr360.ncl',
-      enablePlayground: false,
-      startWithCCWS: true,
+      app: 'examples/multidevice/multidevice_vlibras_vr360.ncl',
+      playground: false,
+      ccws: true,
+      remoteDevices: const ['ncl-360-vr', 'accessibility'],
     );
     addTearDown(() async {
       cc.clearRemoteDevices();
@@ -248,7 +252,6 @@ void main() {
     await tester.pumpWidget(
       Ginga(
         gingacc: cc,
-        initialRemoteDevices: const ['ncl-360-vr', 'acessibility'],
       ),
     );
     await tester.pump();

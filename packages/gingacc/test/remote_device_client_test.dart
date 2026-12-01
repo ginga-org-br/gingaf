@@ -115,11 +115,11 @@ void main() {
       expect(success, isTrue);
       expect(gingacc.config.users.currentUser?.id, 'usr-active-01');
       expect(gingacc.config.users.currentUser?.name, 'Mariana');
-      expect(gingacc.config.systemVariables['currentUser'], 'usr-active-01');
-      expect(gingacc.config.systemVariables['user.id'], 'usr-active-01');
-      expect(gingacc.config.systemVariables['user.name'], 'Mariana');
-      expect(gingacc.config.systemVariables['user.age'], '29');
-      expect(gingacc.config.systemVariables['user.theme'], 'dark');
+      expect(gingacc.config.variables['currentUser'], 'usr-active-01');
+      expect(gingacc.config.variables['user.id'], 'usr-active-01');
+      expect(gingacc.config.variables['user.name'], 'Mariana');
+      expect(gingacc.config.variables['user.age'], '29');
+      expect(gingacc.config.variables['user.theme'], 'dark');
     });
 
     test('fetchManifest returns advertised headers', () async {

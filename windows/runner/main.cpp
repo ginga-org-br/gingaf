@@ -30,12 +30,14 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     }
   }
 
-  const char* app_env = std::getenv("APP");
-  const char* config_env = std::getenv("CONFIG");
-  const char* flutter_engine_env = std::getenv("FLUTTER_ENGINE_SWITCHES");
-  bool has_env = (app_env != nullptr && app_env[0] != '\0') ||
-                 (config_env != nullptr && config_env[0] != '\0') ||
-                 (flutter_engine_env != nullptr && flutter_engine_env[0] != '\0');
+  bool has_env = false;
+  for (const char* env_name : kGingaLaunchEnvVars) {
+    const char* env_val = std::getenv(env_name);
+    if (env_val != nullptr && env_val[0] != '\0') {
+      has_env = true;
+      break;
+    }
+  }
 
   if (command_line_arguments.empty() && !has_env) {
     std::cerr << kUsageMessage << std::endl;

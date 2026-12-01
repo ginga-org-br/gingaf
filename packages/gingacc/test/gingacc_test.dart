@@ -61,7 +61,8 @@ void main() {
 
       final gingacc = GingaCC();
       final baseUrl = 'http://127.0.0.1:${server.port}/app/main.ncl';
-      expect(await gingacc.loadContent(baseUrl), equals('<ncl id="http_main"/>'));
+      expect(
+          await gingacc.loadContent(baseUrl), equals('<ncl id="http_main"/>'));
       expect(
         await gingacc.loadContent('script.lua', baseUrl),
         equals('return 99'),
@@ -279,57 +280,59 @@ void main() {
   group('GingaCC loadConfig tests', () {
     test('loadConfig with GingaConfig instance', () {
       final gingacc = GingaCC();
-      final newConfig = GingaConfig(startWithCCWS: true);
+      final newConfig = GingaConfig(ccws: true);
       final result = gingacc.loadConfig(newConfig);
       expect(result, equals(newConfig));
       expect(gingacc.config, equals(newConfig));
-      expect(gingacc.config.startWithCCWS, isTrue);
+      expect(gingacc.config.ccws, isTrue);
     });
 
     test('loadConfig with JSON string', () async {
       final gingacc = GingaCC();
-      final result = await gingacc.loadConfig('{"startWithCCWS": true}');
-      expect(result.startWithCCWS, isTrue);
-      expect(gingacc.config.startWithCCWS, isTrue);
+      final result = await gingacc.loadConfig('{"ccws": true}');
+      expect(result.ccws, isTrue);
+      expect(gingacc.config.ccws, isTrue);
     });
 
     test('loadConfig with null resets to default GingaConfig', () {
-      final gingacc = GingaCC(config: GingaConfig(startWithCCWS: true));
+      final gingacc = GingaCC(config: GingaConfig(ccws: true));
       gingacc.loadConfig(null);
-      expect(gingacc.config.startWithCCWS, isFalse);
+      expect(gingacc.config.ccws, isFalse);
     });
 
-    test('loadConfig with GingaConfig and appSrc sets appSrc', () {
+    test('loadConfig with GingaConfig and app sets app', () {
       final gingacc = GingaCC();
-      final newConfig = GingaConfig(startWithCCWS: true);
+      final newConfig = GingaConfig(ccws: true);
       final result = gingacc.loadConfig(newConfig, 'main.ncl');
-      expect((result as GingaConfig).appSrc, equals('main.ncl'));
-      expect(gingacc.config.appSrc, equals('main.ncl'));
+      expect((result as GingaConfig).app, equals('main.ncl'));
+      expect(gingacc.config.app, equals('main.ncl'));
     });
 
-    test('loadConfig with appSrc only resolves config and sets appSrc',
-        () async {
+    test('loadConfig with app only resolves config and sets app', () async {
       final gingacc = GingaCC();
       final result = await gingacc.loadConfig(null, 'main.ncl');
-      expect(result.startWithCCWS, isTrue);
-      expect(result.appSrc, equals('main.ncl'));
-      expect(gingacc.config.appSrc, equals('main.ncl'));
+      expect(result.ccws, isTrue);
+      expect(result.app, equals('main.ncl'));
+      expect(gingacc.config.app, equals('main.ncl'));
     });
 
-    test('loadConfig with configSrc and appSrc resolves both', () async {
+    test(
+        'loadConfig with configSrc and appSrc resolves both without mutating cwd',
+        () async {
       final savedCwd = Directory.current.path;
       final tempDir =
           Directory.systemTemp.createTempSync('ginga_loadcfg_test_');
       try {
         final cfgFile = File('${tempDir.path}/config.json')
-          ..writeAsStringSync('{"appSrc": "main.ncl", "startWithCCWS": false}');
+          ..writeAsStringSync('{"app": "main.ncl", "ccws": false}');
         final appFile = File('${tempDir.path}/main.ncl')
           ..writeAsStringSync('<ncl/>');
         final gingacc = GingaCC();
         final result = await gingacc.loadConfig(cfgFile.path, appFile.path);
-        expect(result.startWithCCWS, isFalse);
-        expect(result.appSrc, equals('main.ncl'));
-        expect(gingacc.config.appSrc, equals('main.ncl'));
+        expect(Directory.current.path, equals(savedCwd));
+        expect(result.ccws, isFalse);
+        expect(result.app, equals(appFile.path));
+        expect(gingacc.config.app, equals(appFile.path));
       } finally {
         Directory.current = savedCwd;
         tempDir.deleteSync(recursive: true);

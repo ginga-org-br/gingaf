@@ -96,13 +96,13 @@ void main() {
         home: Scaffold(
           body: MainAVWidget(
             key: key,
-            src: GingaConfig.defaultMainAVSrc,
+            src: GingaConfig.defaultMainAv,
           ),
         ),
       ),
     );
 
-    expect(find.text('Loading MainAV: ${GingaConfig.defaultMainAVSrc}'),
+    expect(find.text('Loading MainAV: ${GingaConfig.defaultMainAv}'),
         findsOneWidget);
 
     fakePlatform.events.add(VideoEvent(
@@ -114,7 +114,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(VideoPlayer), findsOneWidget);
-    expect(find.text('Loading MainAV: ${GingaConfig.defaultMainAVSrc}'),
+    expect(find.text('Loading MainAV: ${GingaConfig.defaultMainAv}'),
         findsNothing);
 
     key.currentState?.stop();
@@ -132,10 +132,10 @@ void main() {
       'Ginga with startWithMainAv controls MainAVWidget via sbtvd media string application',
       (WidgetTester tester) async {
     final config = GingaConfig(
-      appSrc: sbtvdVideoNcl,
-      mainAvSrc: 'examples/primeiro-joao/media/animGar.mp4',
-      startWithMainAv: true,
-      startWithCCWS: false,
+      app: sbtvdVideoNcl,
+      mainAv: 'examples/primeiro-joao/media/animGar.mp4',
+      startMainAv: true,
+      ccws: false,
     );
     final gingacc = GingaCC(config: config);
     await tester.pumpWidget(Ginga(gingacc: gingacc));
@@ -185,11 +185,11 @@ void main() {
       'Ginga does not mount MainAVWidget when startWithMainAv is false and no sbtvd application runs',
       (WidgetTester tester) async {
     final config = GingaConfig(
-      appSrc:
+      app:
           '<ncl><body><port id="p1" component="m1"/><media id="m1" src="m1.mp4"/></body></ncl>',
-      mainAvSrc: 'examples/primeiro-joao/media/animGar.mp4',
-      startWithMainAv: false,
-      startWithCCWS: false,
+      mainAv: 'examples/primeiro-joao/media/animGar.mp4',
+      startMainAv: false,
+      ccws: false,
     );
     final gingacc = GingaCC(config: config);
     await tester.pumpWidget(Ginga(gingacc: gingacc));
@@ -204,10 +204,10 @@ void main() {
       'Ginga mounts MainAVWidget on demand when startWithMainAv is false and sbtvd application runs',
       (WidgetTester tester) async {
     final config = GingaConfig(
-      appSrc: sbtvdVideoNcl,
-      mainAvSrc: 'examples/primeiro-joao/media/animGar.mp4',
-      startWithMainAv: false,
-      startWithCCWS: false,
+      app: sbtvdVideoNcl,
+      mainAv: 'examples/primeiro-joao/media/animGar.mp4',
+      startMainAv: false,
+      ccws: false,
     );
     final gingacc = GingaCC(config: config);
     await tester.pumpWidget(Ginga(gingacc: gingacc));

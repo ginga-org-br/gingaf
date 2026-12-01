@@ -1497,7 +1497,7 @@ end)
 
         final gingacc = GingaCC(
           config: GingaConfig(
-            appSrc: 'current_user.ncl',
+            app: 'current_user.ncl',
             users: Users(usersDataJson),
           ),
         );

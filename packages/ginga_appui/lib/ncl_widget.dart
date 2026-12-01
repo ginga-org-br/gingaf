@@ -297,7 +297,7 @@ class NclWidgetState extends MediaState<NclWidget> {
     if (size != null && size != Size.zero) {
       return (left: 0.0, top: 0.0, width: size.width, height: size.height);
     }
-    return widget.gingacc.config.graphicPlaneBounds;
+    return widget.gingacc.config.bounds;
   }
 
   bool get hasSbtvdMedia {
@@ -583,12 +583,12 @@ class NclWidgetState extends MediaState<NclWidget> {
             (constraints.hasBoundedWidth && constraints.maxWidth > 0)
                 ? constraints.maxWidth
                 : (MediaQuery.maybeOf(context)?.size.width ??
-                    widget.gingacc.config.graphicPlaneBounds.width);
+                    widget.gingacc.config.bounds.width);
         final double planeHeight =
             (constraints.hasBoundedHeight && constraints.maxHeight > 0)
                 ? constraints.maxHeight
                 : (MediaQuery.maybeOf(context)?.size.height ??
-                    widget.gingacc.config.graphicPlaneBounds.height);
+                    widget.gingacc.config.bounds.height);
 
         rect = Rect.fromLTWH(0.0, 0.0, planeWidth, planeHeight);
 

@@ -319,7 +319,8 @@ class RemoteDeviceClient {
       _setState(RemoteDeviceState.running);
       return true;
     } catch (e) {
-      _logger.warning('Failed to register remote device client ($deviceClass): $e');
+      _logger.warning(
+          'Failed to register remote device client ($deviceClass): $e');
       _setState(RemoteDeviceState.failed);
       return false;
     }
@@ -434,10 +435,10 @@ class RemoteDeviceClient {
       if (checkRes.statusCode == 200) {
         final decoded = jsonDecode(checkRes.body);
         if (decoded is Map) {
-          _accessToken = (decoded['access_token'] ?? decoded['accessToken'])
-              ?.toString();
-          _refreshToken = (decoded['refresh_token'] ?? decoded['refreshToken'])
-              ?.toString();
+          _accessToken =
+              (decoded['access_token'] ?? decoded['accessToken'])?.toString();
+          _refreshToken =
+              (decoded['refresh_token'] ?? decoded['refreshToken'])?.toString();
           return _accessToken != null && _accessToken!.isNotEmpty;
         }
       }

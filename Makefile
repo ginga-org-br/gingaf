@@ -130,7 +130,7 @@ run-playground-web: build-web
 	node serve.js
 
 run-playground-desktop: deps
-	flutter run --release --no-pub -d $(DEVICE) --dart-define="GINGA_PLAYGROUND=true" || true
+	flutter run --release --no-pub -d $(DEVICE) --dart-define="GINGA_playground=true" || true
 
 deploy-folder: build-web
 	$(if $(strip $(GINGA_ORG_DEPLOY)),,$(error GINGA_ORG_DEPLOY environment variable is not set))
@@ -156,4 +156,4 @@ run-example: deps
 	$(info ======================================================================)
 	$(info Running Example: $(APP_TARGET))
 	$(info ======================================================================)
-	flutter run $(if $(filter linux windows macos,$(DEVICE)),--release,) --no-pub -d $(DEVICE) --dart-define="GINGA_APP=$(APP_TARGET)" --dart-define="GINGA_PLAYGROUND=false" || true
+	flutter run $(if $(filter linux windows macos,$(DEVICE)),--release,) --no-pub -d $(DEVICE) --dart-define="GINGA_app=$(APP_TARGET)" --dart-define="GINGA_playground=false" || true

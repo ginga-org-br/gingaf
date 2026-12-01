@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
-import 'package:logging/logging.dart';
 import 'package:path/path.dart' as path;
 import 'package:shelf/shelf.dart' as shelf;
 
@@ -16,8 +15,6 @@ export 'gingacc_plugins.dart';
 export 'remote_device_client.dart';
 export 'ssdp.dart';
 export 'users.dart';
-
-final _logger = Logger('gingacc');
 
 const bool _isWeb = bool.fromEnvironment('dart.library.js_interop');
 
@@ -58,7 +55,7 @@ class GingaCC {
 
   Users get users => config.users;
 
-  Map<String, String> get systemVariables => config.systemVariables;
+  Map<String, String> get systemVariables => config.variables;
 
   Stream<({String name, String value, String? userId})> get onVariableChanged =>
       config.onVariableChanged;
@@ -126,7 +123,7 @@ class GingaCC {
             },
           )
           .toList(),
-      'systemVariables': Map<String, String>.from(config.systemVariables),
+      'systemVariables': Map<String, String>.from(config.variables),
       'remoteDevices': _remoteDevices.values
           .map((d) => Map<String, dynamic>.from(d))
           .toList(),
@@ -161,9 +158,7 @@ class GingaCC {
         if (deviceClass.isEmpty) continue;
         if (handle != null && _remoteDevices.containsKey(handle)) continue;
         final supportedTypes = (item['supportedTypes'] is List)
-            ? (item['supportedTypes'] as List)
-                .map((e) => e.toString())
-                .toList()
+            ? (item['supportedTypes'] as List).map((e) => e.toString()).toList()
             : <String>['text/html'];
         registerRemoteDevice(
           deviceClass: deviceClass,
@@ -459,115 +454,229 @@ class GingaCC {
     this.primaryCcwsUrl = 'http://localhost:$ccwsDefaultPort',
   }) : config = config ?? GingaConfig();
 
-  FutureOr<GingaConfig> loadConfig([dynamic configOrSrc, String? appSrc]) {
-    if (configOrSrc is GingaConfig) {
+  FutureOr<GingaConfig> loadConfig([
+    dynamic configOrSrc,
+    String? appSrc,
+    Map<String, dynamic>? cliOverrides,
+    Map<String, dynamic>? envOverrides,
+    Map<String, dynamic>? hostOverrides,
+  ]) {
+    final hasOverrides = (cliOverrides != null && cliOverrides.isNotEmpty) ||
+        (envOverrides != null && envOverrides.isNotEmpty) ||
+        (hostOverrides != null && hostOverrides.isNotEmpty);
+    if (configOrSrc is GingaConfig && !hasOverrides) {
       if (appSrc != null) {
-        configOrSrc.appSrc = appSrc;
+        configOrSrc.app = appSrc;
       }
       config = configOrSrc;
       return config;
     }
-    if (configOrSrc == null && appSrc == null) {
+    if (configOrSrc == null && appSrc == null && !hasOverrides) {
       config = GingaConfig();
       return config;
     }
-    return _resolveConfigFromAppFolder(configOrSrc, appSrc).then((cfg) {
+    return _resolveLayeredConfig(
+      configOrSrc: configOrSrc,
+      appSrc: appSrc,
+      cliOverrides: cliOverrides,
+      envOverrides: envOverrides,
+      hostOverrides: hostOverrides,
+    ).then((cfg) {
       config = cfg;
       return cfg;
     });
   }
 
-  Future<GingaConfig> _resolveConfigFromAppFolder([
+  String _stripQueryAndFragment(String raw) {
+    final hashIdx = raw.indexOf('#');
+    final withoutHash = hashIdx != -1 ? raw.substring(0, hashIdx) : raw;
+    final qIdx = withoutHash.indexOf('?');
+    return qIdx != -1 ? withoutHash.substring(0, qIdx) : withoutHash;
+  }
+
+  String? _findDefaultAppInDirectory(Directory dir) {
+    for (final candidate in const ['main.ncl', 'index.ncl', 'index.html']) {
+      final f = File(path.join(dir.path, candidate));
+      if (f.existsSync()) {
+        return f.path;
+      }
+    }
+    try {
+      final entries = dir.listSync().whereType<File>().where((f) {
+        final lower = f.path.toLowerCase();
+        return lower.endsWith('.ncl') ||
+            lower.endsWith('.html') ||
+            lower.endsWith('.htm');
+      }).toList()
+        ..sort((a, b) => a.path.compareTo(b.path));
+      if (entries.length == 1) {
+        return entries.first.path;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<GingaConfig> _resolveLayeredConfig({
     dynamic configOrSrc,
     String? appSrc,
-  ]) async {
-    String? effectiveAppSrc = appSrc;
-    String? effectiveConfigSrc = configOrSrc is String ? configOrSrc : null;
+    Map<String, dynamic>? cliOverrides,
+    Map<String, dynamic>? envOverrides,
+    Map<String, dynamic>? hostOverrides,
+  }) async {
+    final cliLayer = cliOverrides != null
+        ? GingaConfig.normalizeLayerMap(cliOverrides, allowConfigKey: true)
+        : <String, dynamic>{};
+    final envLayer = envOverrides != null
+        ? GingaConfig.normalizeLayerMap(envOverrides, allowConfigKey: true)
+        : <String, dynamic>{};
+    final hostLayer = hostOverrides != null
+        ? GingaConfig.normalizeLayerMap(hostOverrides, allowConfigKey: true)
+        : <String, dynamic>{};
 
-    if (!_isWeb) {
-      final appFile =
-          (appSrc != null && !isHttpUri(appSrc)) ? File(appSrc).absolute : null;
-      final isJsonConfig = effectiveConfigSrc != null &&
-          (effectiveConfigSrc.trim().startsWith('{') ||
-              effectiveConfigSrc.trim().startsWith('['));
-      final configFile = (effectiveConfigSrc != null &&
-              !isHttpUri(effectiveConfigSrc) &&
-              !isJsonConfig)
-          ? File(effectiveConfigSrc).absolute
-          : null;
+    final cliConfig = cliLayer.remove('config')?.toString().trim();
+    final envConfig = envLayer.remove('config')?.toString().trim();
+    final hostConfig = hostLayer.remove('config')?.toString().trim();
+    final argConfig = configOrSrc is String ? configOrSrc.trim() : null;
 
-      if (appFile != null && appFile.existsSync()) {
-        Directory.current = appFile.parent.path;
-        effectiveAppSrc = path.basename(appFile.path);
-        if (configFile != null && configFile.existsSync()) {
-          effectiveConfigSrc = configFile.path;
+    String? firstNonEmpty(List<String?> values) {
+      for (final v in values) {
+        if (v != null && v.isNotEmpty) return v;
+      }
+      return null;
+    }
+
+    final explicitConfig =
+        firstNonEmpty([cliConfig, envConfig, hostConfig, argConfig]);
+
+    final rawAppOverride = firstNonEmpty([
+      cliLayer['app']?.toString().trim(),
+      appSrc?.trim(),
+      envLayer['app']?.toString().trim(),
+      hostLayer['app']?.toString().trim(),
+    ]);
+
+    String? effectiveAppDir;
+    String? fallbackDirApp;
+    String? cleanCandidateApp;
+
+    if (rawAppOverride != null && !isXmlString(rawAppOverride)) {
+      cleanCandidateApp = _stripQueryAndFragment(rawAppOverride);
+      if (!_isWeb &&
+          !isHttpUri(cleanCandidateApp) &&
+          !cleanCandidateApp.startsWith('file:') &&
+          !cleanCandidateApp.startsWith('data:')) {
+        final dir = Directory(cleanCandidateApp);
+        if (dir.existsSync()) {
+          effectiveAppDir = dir.path;
+          fallbackDirApp = _findDefaultAppInDirectory(dir);
         }
-      } else if (configFile != null && configFile.existsSync()) {
-        Directory.current = configFile.parent.path;
-        effectiveConfigSrc = path.basename(configFile.path);
       }
     }
 
-    GingaConfig cfg;
-    if (effectiveConfigSrc != null) {
-      try {
-        cfg = await GingaConfig.fromJson(
-          effectiveConfigSrc,
-          effectiveAppSrc,
-          this,
+    Map<String, dynamic> configLayer = <String, dynamic>{};
+    String? configBaseDir = effectiveAppDir ?? cleanCandidateApp;
+
+    if (explicitConfig != null) {
+      configLayer = await GingaConfig.decodeJsonToMap(
+        explicitConfig,
+        baseDirSrc: configBaseDir,
+        gingacc: this,
+      );
+      if (!explicitConfig.startsWith('{') &&
+          !explicitConfig.startsWith('[') &&
+          !explicitConfig.startsWith('data:')) {
+        configBaseDir = explicitConfig;
+      }
+    } else if (effectiveAppDir != null) {
+      final siblingFile = File(path.join(effectiveAppDir, 'ginga_config.json'));
+      if (siblingFile.existsSync()) {
+        configLayer = await GingaConfig.decodeJsonToMap(
+          siblingFile.path,
+          baseDirSrc: effectiveAppDir,
+          gingacc: this,
         );
-      } catch (e) {
-        _logger.severe('Failed to load config: $e');
-        if (!_isWeb) {
-          exit(1);
-        }
-        cfg = GingaConfig(startWithCCWS: true);
+        configBaseDir = siblingFile.path;
       }
-    } else if (effectiveAppSrc != null) {
-      try {
-        final configUri = resolveUri('ginga_config.json', effectiveAppSrc);
-        final hasConfig = await loadContent(configUri) != null;
-        if (hasConfig) {
-          cfg = await GingaConfig.fromJson(
-            'ginga_config.json',
-            effectiveAppSrc,
-            this,
-          );
-        } else if (!_isWeb && File('ginga_config.json').existsSync()) {
-          cfg = await GingaConfig.fromJson(
-            'ginga_config.json',
-            effectiveAppSrc,
-            this,
-          );
-        } else {
-          cfg = GingaConfig(startWithCCWS: true);
-        }
-      } catch (e) {
-        _logger.warning('Failed to load config: $e');
-        cfg = GingaConfig(startWithCCWS: true);
-      }
-    } else {
-      cfg = GingaConfig(startWithCCWS: true);
-    }
-
-    final initialAppSrc = effectiveAppSrc ?? cfg.appSrc;
-    String? resolvedAppSrc = initialAppSrc;
-    if (!_isWeb && initialAppSrc != null && !isHttpUri(initialAppSrc)) {
-      try {
-        final file = File(initialAppSrc).absolute;
-        if (file.existsSync()) {
-          Directory.current = file.parent.path;
-          resolvedAppSrc = path.basename(file.path);
-        }
-      } catch (e) {
-        _logger.severe('Failed to set working directory: $e');
+    } else if (cleanCandidateApp != null && cleanCandidateApp.isNotEmpty) {
+      final configUri = resolveUri('ginga_config.json', cleanCandidateApp);
+      final siblingContent = await loadContent(configUri);
+      if (siblingContent != null) {
+        configLayer = await GingaConfig.decodeJsonToMap(
+          configUri.toString(),
+          baseDirSrc: cleanCandidateApp,
+          gingacc: this,
+        );
+        configBaseDir = isHttpUri(configUri)
+            ? configUri.toString()
+            : (configUri.isScheme('file')
+                ? configUri.toFilePath()
+                : cleanCandidateApp);
       }
     }
 
-    if (resolvedAppSrc != null) {
-      cfg.appSrc = resolvedAppSrc;
+    if (effectiveAppDir != null) {
+      final resolvedAppFromDir =
+          configLayer['app']?.toString() ?? fallbackDirApp;
+      if (resolvedAppFromDir != null && resolvedAppFromDir.isNotEmpty) {
+        if (cliLayer['app']?.toString().trim() == rawAppOverride) {
+          cliLayer['app'] = resolvedAppFromDir;
+        }
+        if (envLayer['app']?.toString().trim() == rawAppOverride) {
+          envLayer['app'] = resolvedAppFromDir;
+        }
+        if (hostLayer['app']?.toString().trim() == rawAppOverride) {
+          hostLayer['app'] = resolvedAppFromDir;
+        }
+      } else {
+        if (cliLayer['app']?.toString().trim() == rawAppOverride) {
+          cliLayer.remove('app');
+        }
+        if (envLayer['app']?.toString().trim() == rawAppOverride) {
+          envLayer.remove('app');
+        }
+        if (hostLayer['app']?.toString().trim() == rawAppOverride) {
+          hostLayer.remove('app');
+        }
+      }
     }
 
-    return cfg;
+    final appArgLayer =
+        (appSrc != null && appSrc.trim().isNotEmpty && effectiveAppDir == null)
+            ? <String, dynamic>{'app': appSrc.trim()}
+            : (effectiveAppDir != null &&
+                    appSrc != null &&
+                    !cliLayer.containsKey('app') &&
+                    !configLayer.containsKey('app') &&
+                    fallbackDirApp != null)
+                ? <String, dynamic>{'app': fallbackDirApp}
+                : <String, dynamic>{};
+
+    final hasLaunchApp = rawAppOverride != null || configLayer['app'] != null;
+    final defaultLayer = <String, dynamic>{
+      if (hasLaunchApp && explicitConfig == null && configLayer.isEmpty)
+        'ccws': true,
+    };
+
+    final merged = GingaConfig.mergeMaps([
+      defaultLayer,
+      configLayer,
+      hostLayer,
+      envLayer,
+      appArgLayer,
+      cliLayer,
+    ]);
+
+    if (!merged.containsKey('remoteDevices') && merged['app'] is String) {
+      final fromSrc = extractRemoteDevicesFromSrc(merged['app'] as String);
+      if (fromSrc.isNotEmpty) {
+        merged['remoteDevices'] = fromSrc;
+      }
+    }
+
+    return GingaConfig.fromMap(
+      merged,
+      baseDirSrc: configBaseDir,
+      gingacc: this,
+    );
   }
 }

@@ -12,7 +12,7 @@ void main() {
     test('Settings media property request redirects to gingacc systemVariables',
         () {
       final sharedVars = {'system.language': 'por'};
-      final gingacc = GingaCC(config: GingaConfig(systemVariables: sharedVars));
+      final gingacc = GingaCC(config: GingaConfig(variables: sharedVars));
       final doc = NclDocument.fromContent(
         '''
 <ncl>

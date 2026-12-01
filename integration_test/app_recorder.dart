@@ -54,17 +54,17 @@ void main(List<String> args) async {
         );
       } else {
         configObj = GingaConfig(
-          appSrc: config.appSrc,
-          startWithCCWS: true,
+          app: config.appSrc,
+          ccws: true,
         );
       }
     } catch (_) {
       configObj = GingaConfig(
-        appSrc: config.appSrc,
-        startWithCCWS: true,
+        app: config.appSrc,
+        ccws: true,
       );
     }
-    configObj.appSrc = config.appSrc;
+    configObj.app = config.appSrc;
     final gingacc = GingaCC(
       config: configObj,
     );

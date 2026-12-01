@@ -115,7 +115,8 @@ class NclDocument extends BaseGingaApp {
   final Map<String, List<RemoteDeviceChannel>> _remoteChannelsByClass = {};
   final Map<RemoteDeviceChannel, StreamSubscription<Map<String, dynamic>>>
       _channelMsgSubs = {};
-  final Map<RemoteDeviceChannel, StreamSubscription<void>> _channelCloseSubs = {};
+  final Map<RemoteDeviceChannel, StreamSubscription<void>> _channelCloseSubs =
+      {};
   StreamSubscription<void>? _gingaccRemoteSub;
   final Set<String> _disconnectedRemoteNodeIds = {};
   final Set<String> _declaredRemoteClasses = {};
@@ -258,7 +259,6 @@ class NclDocument extends BaseGingaApp {
     _channelCloseSubs[channel] = channel.onClose.listen((_) {
       _handleRemoteDeviceDisconnected(channel, baseClass);
     });
-
   }
 
   void _handleRemoteDeviceDisconnected(
@@ -485,8 +485,8 @@ class NclDocument extends BaseGingaApp {
     if (nodeId == null || nodeId.isEmpty) return;
     final node = getNodeById(nodeId);
     if (node == null) return;
-    final label = (msg['label'] ?? msg['hotspotId'] ?? msg['interfaceId'])
-        ?.toString();
+    final label =
+        (msg['label'] ?? msg['hotspotId'] ?? msg['interfaceId'])?.toString();
     final eventType = msg['eventType']?.toString() ??
         (msg['type'] == 'ncl360_view_event' ? 'view' : 'presentation');
     final transition = msg['transition']?.toString() ??
@@ -494,8 +494,9 @@ class NclDocument extends BaseGingaApp {
         (msg['inView'] == true ? 'starts' : 'stops');
 
     if (eventType == 'view') {
-      final inView =
-          transition == 'starts' || transition == 'start' || msg['inView'] == true;
+      final inView = transition == 'starts' ||
+          transition == 'start' ||
+          msg['inView'] == true;
       handleViewTransition(nodeId, inView, label);
     } else if (eventType == 'selection') {
       if (transition == 'starts' || transition == 'start') {
@@ -513,10 +514,9 @@ class NclDocument extends BaseGingaApp {
         scheduler.tick(0);
       }
     } else if (eventType == 'presentation') {
-      final targetEvt =
-          (label != null && label.isNotEmpty && label != 'main')
-              ? node.getAreaNclEvent(label)
-              : node.getMainNclEvent();
+      final targetEvt = (label != null && label.isNotEmpty && label != 'main')
+          ? node.getAreaNclEvent(label)
+          : node.getMainNclEvent();
       if (transition == 'starts' || transition == 'start') {
         if (targetEvt.state != NclStateType.occurring) {
           scheduler.stackNclAction(targetEvt, NclActionType.start);
@@ -776,7 +776,7 @@ class NclDocument extends BaseGingaApp {
       baseUri: docUri,
     );
     _systemVariables = {
-      ...gingacc.config.systemVariables,
+      ...gingacc.config.variables,
     };
     gingacc.config.onVariableChanged.listen(
       (evt) => _onConfigVariableChanged(evt.name, evt.value, evt.userId),

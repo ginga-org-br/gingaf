@@ -22,7 +22,7 @@ void main() {
 ''';
 
     const mainAvUri = 'examples/primeiro-joao/media/animGar.mp4';
-    final config = GingaConfig(mainAvSrc: mainAvUri);
+    final config = GingaConfig(mainAv: mainAvUri);
     final gingacc = GingaCC(
       config: config,
     );
@@ -69,8 +69,8 @@ void main() {
 </ncl>
 ''';
 
-    const mainAvUri = GingaConfig.defaultMainAVSrc;
-    final config = GingaConfig(mainAvSrc: mainAvUri);
+    const mainAvUri = GingaConfig.defaultMainAv;
+    final config = GingaConfig(mainAv: mainAvUri);
     final gingacc = GingaCC(
       config: config,
     );
@@ -117,7 +117,7 @@ void main() {
 ''';
 
     const mainAvUri = 'examples/primeiro-joao/media/animGar.mp4';
-    final config = GingaConfig(mainAvSrc: mainAvUri);
+    final config = GingaConfig(mainAv: mainAvUri);
     final gingacc = GingaCC(
       config: config,
     );

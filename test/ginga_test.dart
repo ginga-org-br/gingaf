@@ -71,8 +71,7 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
 
       final gingacc = GingaCC(
-        config:
-            GingaConfig(appSrc: 'examples/video.ncl', enablePlayground: false),
+        config: GingaConfig(app: 'examples/video.ncl', playground: false),
       );
       await tester.pumpWidget(Ginga(gingacc: gingacc));
       await tester.pump(const Duration(seconds: 1));
@@ -98,8 +97,7 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
 
       final gingacc = GingaCC(
-        config:
-            GingaConfig(appSrc: 'examples/video.ncl', enablePlayground: true),
+        config: GingaConfig(app: 'examples/video.ncl', playground: true),
       );
       await tester.pumpWidget(Ginga.fromContent(
         '''<ncl>
@@ -195,7 +193,7 @@ void main() {
     testWidgets('NclWidget mounts with GingaConfig from JSON',
         (WidgetTester tester) async {
       final config = await GingaConfig.fromJson(
-        '{"usersDataJson": [{"id": "uConfig", "name": "GingaConfigUser"}]}',
+        '{"users": [{"id": "uConfig", "name": "GingaConfigUser"}]}',
       );
       final gingacc = GingaCC(
         config: config,
@@ -221,12 +219,12 @@ void main() {
     });
 
     test('HtmlWidget accepts gingacc parameter', () {
-      final gingacc = GingaCC(config: GingaConfig(startWithCCWS: true));
+      final gingacc = GingaCC(config: GingaConfig(ccws: true));
       final htmlWidget = HtmlWidget(
         src: 'app.html',
         gingacc: gingacc,
       );
-      expect(htmlWidget.gingacc.config.startWithCCWS, isTrue);
+      expect(htmlWidget.gingacc.config.ccws, isTrue);
       expect(htmlWidget.src, equals('app.html'));
     });
 
@@ -234,10 +232,10 @@ void main() {
         'Ginga mounts single MainAVWidget and plays when app is running',
         (WidgetTester tester) async {
       final config = GingaConfig(
-        appSrc: 'test.ncl',
-        mainAvSrc: 'examples/primeiro-joao/media/animGar.mp4',
-        startWithMainAv: true,
-        startWithCCWS: false,
+        app: 'test.ncl',
+        mainAv: 'examples/primeiro-joao/media/animGar.mp4',
+        startMainAv: true,
+        ccws: false,
       );
       final gingacc = GingaCC(
         config: config,
@@ -258,8 +256,8 @@ void main() {
         'FloatingControlMenu toggles, pauses, reloads, and opens Netflix users overlay',
         (WidgetTester tester) async {
       final config = GingaConfig(
-        appSrc: 'test.ncl',
-        startWithCCWS: false,
+        app: 'test.ncl',
+        ccws: false,
         users: Users(
             '[{"id": "u1", "name": "Alice"}, {"id": "u2", "name": "Bob"}]'),
       );
@@ -509,8 +507,8 @@ void main() {
         'FloatingControlMenu Forward 2s pauses presentation, ticks 2s per click, and resumes on play',
         (WidgetTester tester) async {
       final config = GingaConfig(
-        appSrc: 'test_forward.ncl',
-        startWithMainAv: false,
+        app: 'test_forward.ncl',
+        startMainAv: false,
       );
       final gingacc = GingaCC(
         config: config,
@@ -588,28 +586,27 @@ void main() {
       );
     });
 
-    test('GingaConfig parses enablePlayground from JSON and constructor',
-        () async {
+    test('GingaConfig parses playground from JSON and constructor', () async {
       final configDefault = GingaConfig();
-      expect(configDefault.enablePlayground, isFalse);
+      expect(configDefault.playground, isFalse);
 
-      final configExplicit = GingaConfig(enablePlayground: true);
-      expect(configExplicit.enablePlayground, isTrue);
-      expect(configExplicit.toString(), contains('enablePlayground: true'));
+      final configExplicit = GingaConfig(playground: true);
+      expect(configExplicit.playground, isTrue);
+      expect(configExplicit.toString(), contains('playground: true'));
 
       final configJsonCamel = await GingaConfig.fromJson(
-        '{"enablePlayground": true, "appSrc": "main.ncl"}',
+        '{"playground": true, "app": "main.ncl"}',
       );
-      expect(configJsonCamel.enablePlayground, isTrue);
+      expect(configJsonCamel.playground, isTrue);
     });
 
     testWidgets(
-        'Ginga widget includes PlaygroundEditor widget open with current main app file content when enablePlayground is true',
+        'Ginga widget includes PlaygroundEditor widget open with current main app file content when playground is true',
         (WidgetTester tester) async {
       const sampleNcl =
           '<ncl id="playgroundApp"><body><port id="p1" component="m1"/><media id="m1" src="m1.mp4"/></body></ncl>';
       final config = await GingaConfig.fromJson(
-        '{"enablePlayground": true, "appSrc": "playground.ncl"}',
+        '{"playground": true, "app": "playground.ncl"}',
       );
       final gingacc = GingaCC(
         config: config,
@@ -637,11 +634,11 @@ void main() {
     });
 
     testWidgets(
-        'Ginga widget does not include PlaygroundEditor when enablePlayground is false',
+        'Ginga widget does not include PlaygroundEditor when playground is false',
         (WidgetTester tester) async {
       final config = GingaConfig(
-        appSrc: 'normal.ncl',
-        enablePlayground: false,
+        app: 'normal.ncl',
+        playground: false,
       );
       final gingacc = GingaCC(
         config: config,
@@ -660,13 +657,13 @@ void main() {
     });
 
     testWidgets(
-        'Ginga widget mounts PlaygroundEditor when enablePlayground is enabled via copyWith',
+        'Ginga widget mounts PlaygroundEditor when playground is enabled via copyWith',
         (WidgetTester tester) async {
       var config = GingaConfig(
-        appSrc: 'normal.ncl',
-        enablePlayground: false,
+        app: 'normal.ncl',
+        playground: false,
       );
-      config = config.copyWith(enablePlayground: true);
+      config = config.copyWith(playground: true);
       final gingacc = GingaCC(
         config: config,
       );
@@ -693,8 +690,8 @@ void main() {
       const sampleNcl =
           '<ncl id="pg"><body><port id="p1" component="m1"/><media id="m1" src="m1.mp4"/></body></ncl>';
       final config = GingaConfig(
-        enablePlayground: true,
-        appSrc: 'playground.ncl',
+        playground: true,
+        app: 'playground.ncl',
       );
       final gingacc = GingaCC(
         config: config,
@@ -729,8 +726,8 @@ void main() {
       const sampleNcl =
           '<ncl id="pg"><body><port id="p1" component="m1"/><media id="m1" src="m1.mp4"/></body></ncl>';
       final config = GingaConfig(
-        enablePlayground: true,
-        appSrc: 'playground.ncl',
+        playground: true,
+        app: 'playground.ncl',
       );
       final gingacc = GingaCC(
         config: config,
@@ -764,8 +761,8 @@ void main() {
       const sampleNcl =
           '<ncl id="normal"><body><port id="p1" component="m1"/><media id="m1" src="m1.mp4"/></body></ncl>';
       final config = GingaConfig(
-        enablePlayground: false,
-        appSrc: 'normal.ncl',
+        playground: false,
+        app: 'normal.ncl',
       );
       final gingacc = GingaCC(
         config: config,
@@ -806,8 +803,8 @@ void main() {
   </body>
 </ncl>''';
       final config = GingaConfig(
-        enablePlayground: true,
-        appSrc: 'dbg.ncl',
+        playground: true,
+        app: 'dbg.ncl',
         breakpoints: [4],
       );
       final gingacc = GingaCC(
@@ -861,8 +858,8 @@ void main() {
       const sampleNcl =
           '<ncl id="pg"><body><port id="p1" component="m1"/><media id="m1" src="m1.mp4"/></body></ncl>';
       final config = GingaConfig(
-        enablePlayground: true,
-        appSrc: 'playground.ncl',
+        playground: true,
+        app: 'playground.ncl',
       );
       final gingacc = GingaCC(
         config: config,
@@ -889,8 +886,8 @@ void main() {
       const sampleNcl =
           '<ncl id="pg"><body><port id="p1" component="m1"/><media id="m1" src="m1.mp4"/></body></ncl>';
       final config = GingaConfig(
-        enablePlayground: true,
-        appSrc: 'playground.ncl',
+        playground: true,
+        app: 'playground.ncl',
       );
       final gingacc = GingaCC(
         config: config,
@@ -931,8 +928,8 @@ void main() {
           '<ncl id="edited"><body><port id="p2" component="m2"/><media id="m2" src="m2.mp4"/></body></ncl>';
       final gingacc = GingaCC(
         config: GingaConfig(
-          enablePlayground: true,
-          appSrc: 'live.ncl',
+          playground: true,
+          app: 'live.ncl',
         ),
       );
 
@@ -985,8 +982,8 @@ void main() {
   </body>
 </ncl>''';
       final config = GingaConfig(
-        enablePlayground: true,
-        appSrc: 'video.ncl',
+        playground: true,
+        app: 'video.ncl',
         breakpoints: [7, 11],
       );
       final gingacc = GingaCC(
@@ -1046,8 +1043,7 @@ void main() {
         'Ginga keeps running and does not exit when ESC is pressed in playground mode',
         (WidgetTester tester) async {
       final gingacc = GingaCC(
-        config:
-            GingaConfig(appSrc: 'examples/video.ncl', enablePlayground: true),
+        config: GingaConfig(app: 'examples/video.ncl', playground: true),
       );
 
       await tester.pumpWidget(Ginga.fromContent(

@@ -1,405 +1,514 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:gingacc/ginga_config.dart';
-import 'package:logging/logging.dart';
+import 'package:gingacc/gingacc.dart';
 
-import 'arg_parsers.dart';
 import 'web_utils_stub.dart' if (dart.library.js_interop) 'web_utils_web.dart';
 
 export 'arg_parsers.dart';
 
-final _logger = Logger('ginga.args');
+const String gingaUsageMessage = '''
+Usage: gingaf [options] [APP_OR_DIR] [CONFIG_FILE]
 
-class GingaArgs {
-  final String? app;
-  final String? config;
-  final List<int>? breakpoints;
-  final bool? playground;
-  final List<String>? remoteDevices;
+Options:
+  -h, --help                         Show this help message
+  -c, --config <path|json>           Path, URL, or inline JSON config
+  -a, --app <path|dir>               Application file, URL, or folder
+  -p, --playground[=<true|false>]    Enable or disable playground mode
+      --ccws[=<true|false>]          Enable or disable CCWS server
+  -b, --breakpoints <n,n>            Comma-separated line breakpoints
+      --bounds <l,t,w,h>             Graphic plane bounds
+      --variables <json|k=v>         System/user variables (JSON or k=v)
+  -D <k=v>                           Define a single variable
+      --users <path|json>            Users JSON file, URL, or inline JSON
+      --mainAv <path>                Main AV stream URL or file path
+      --startMainAv[=<true|false>]   Start main AV automatically
+      --remoteDevices <c,c>          Comma-separated remote device classes
 
-  const GingaArgs({
-    this.app,
-    this.config,
-    this.breakpoints,
-    this.playground,
-    this.remoteDevices,
-  });
+Environment / --dart-define keys (strict camelCase or GINGA_<key>):
+  GINGA_config, GINGA_app, GINGA_playground, GINGA_ccws,
+  GINGA_breakpoints, GINGA_bounds, GINGA_variables, GINGA_users,
+  GINGA_mainAv, GINGA_startMainAv, GINGA_remoteDevices
+''';
 
-  bool get isStandaloneRemoteDevice =>
-      playground != true &&
-      app == null &&
-      config == null &&
-      remoteDevices != null &&
-      remoteDevices!.length == 1;
+typedef GingaLaunchResult = ({
+  GingaConfig config,
+  bool hasExplicitConfig,
+  bool isHelpRequested,
+  bool isStandaloneRemoteDevice,
+  bool hasNoLaunchTarget,
+});
 
-  bool get hasNoLaunchTarget =>
-      playground != true && app == null && config == null;
+const Map<String, List<String>> _envKeyAliases = {
+  'config': ['GINGA_config', 'GINGA_CONFIG'],
+  'app': ['GINGA_app', 'GINGA_APP'],
+  'playground': ['GINGA_playground', 'GINGA_PLAYGROUND'],
+  'ccws': ['GINGA_ccws', 'GINGA_CCWS'],
+  'breakpoints': ['GINGA_breakpoints', 'GINGA_BREAKPOINTS'],
+  'bounds': ['GINGA_bounds', 'GINGA_BOUNDS'],
+  'variables': ['GINGA_variables', 'GINGA_VARIABLES'],
+  'users': ['GINGA_users', 'GINGA_USERS'],
+  'mainAv': ['GINGA_mainAv', 'GINGA_MAINAV'],
+  'startMainAv': ['GINGA_startMainAv', 'GINGA_STARTMAINAV'],
+  'remoteDevices': ['GINGA_remoteDevices', 'GINGA_REMOTEDEVICES'],
+};
 
-  GingaConfig applyToConfig(GingaConfig base) {
-    final mergedBreakpoints = List<int>.from(base.breakpoints);
-    if (breakpoints != null) {
-      for (final bp in breakpoints!) {
-        if (!mergedBreakpoints.contains(bp)) {
-          mergedBreakpoints.add(bp);
-        }
-      }
-    }
-    return base.copyWith(
-      enablePlayground: playground ?? base.enablePlayground,
-      breakpoints: mergedBreakpoints,
-    );
-  }
+const Set<String> _boolKeys = {'playground', 'ccws', 'startMainAv'};
 
-  List<String> toCliArgs() {
-    final out = <String>[];
-    if (app != null && app!.isNotEmpty) {
-      out.add('--app=$app');
-    }
-    if (config != null && config!.isNotEmpty) {
-      out.add('--config=$config');
-    }
-    if (playground == true) {
-      out.add('--playground');
-    } else if (playground == false) {
-      out.add('--no-playground');
-    }
-    if (breakpoints != null && breakpoints!.isNotEmpty) {
-      out.add('--breakpoints=${breakpoints!.join(',')}');
-    }
-    if (remoteDevices != null && remoteDevices!.isNotEmpty) {
-      out.add('--remote-devices=${remoteDevices!.join(',')}');
-    }
-    return out;
-  }
+const Set<String> _webOverlayQueryKeys = {'tv30testbed', 'overlay'};
 
-  factory GingaArgs.parse(
-    List<String> args, {
-    Map<String, String>? environment,
-    Uri? webUri,
-  }) {
-    final cli = _parseCli(args);
-    final env = _resolveEnvAndWeb(environment: environment, webUri: webUri);
-
-    final appSrc = _firstNonEmpty(cli.app, env.app);
-    final configSrc = _firstNonEmpty(cli.config, env.config);
-    final bpRaw = _firstNonEmpty(cli.breakpoints, env.breakpoints);
-    final remoteRaw = _firstNonEmpty(cli.remoteDevices, env.remoteDevices);
-
-    return GingaArgs(
-      app: appSrc,
-      config: configSrc,
-      breakpoints: parseBreakpoints(bpRaw),
-      playground: cli.playground ?? env.playground,
-      remoteDevices: parseRemoteDevices(remoteRaw),
-    );
-  }
+bool isHelpRequested(List<String> args) {
+  return args.any((a) => a == '-h' || a == '--help');
 }
 
-GingaArgs parseArgsCliAndEnv(
-  List<String> args, [
-  Map<String, String>? environment,
-]) =>
-    GingaArgs.parse(args, environment: environment);
+Map<String, dynamic> parseCliArgsToMap(List<String> args) {
+  final result = <String, dynamic>{};
+  final variables = <String, String>{};
+  String? positionalApp;
+  String? positionalConfig;
 
-String? _firstNonEmpty(String? first, String? second) {
-  final a = first?.trim();
-  if (a != null && a.isNotEmpty) return a;
-  final b = second?.trim();
-  if (b != null && b.isNotEmpty) return b;
-  return null;
-}
-
-String? _lookupMap(Map<String, String> map, List<String> keys) {
-  for (final key in keys) {
-    final direct = map[key];
-    if (direct != null && direct.trim().isNotEmpty) {
-      return direct.trim();
+  bool parseStrictCliBool(String raw, String flag) {
+    final parsed = parseBoolFlag(raw);
+    if (parsed == null) {
+      throw FormatException("Invalid boolean value '$raw' for $flag");
     }
-    final lowerKey = key.toLowerCase();
-    for (final entry in map.entries) {
-      if (entry.key.toLowerCase() == lowerKey &&
-          entry.value.trim().isNotEmpty) {
-        return entry.value.trim();
-      }
-    }
+    return parsed;
   }
-  return null;
-}
 
-({
-  String? app,
-  String? config,
-  String? breakpoints,
-  bool? playground,
-  String? remoteDevices,
-}) _parseCli(List<String> args) {
-  String? appArg;
-  String? configArg;
-  String? breakpointsArg;
-  bool? playgroundArg;
-  String? remoteDevicesArg;
-
-  String? matchOption(String arg, List<String> names, int index) {
-    for (final name in names) {
-      final prefix = '$name=';
-      if (arg.startsWith(prefix)) {
-        return arg.substring(prefix.length);
-      }
-    }
-    return null;
+  void addVariables(String raw) {
+    variables.addAll(parseVariables(raw));
   }
+
+  const shortToCanonical = {
+    '-c': 'config',
+    '-a': 'app',
+    '-p': 'playground',
+    '-b': 'breakpoints',
+  };
 
   for (var i = 0; i < args.length; i++) {
     final arg = args[i];
-
-    if (arg == '--config' || arg == '-c') {
-      if (i + 1 < args.length) configArg = args[++i];
-      continue;
-    }
-    final inlineConfig = matchOption(arg, const ['--config', '-c'], i);
-    if (inlineConfig != null) {
-      configArg = inlineConfig;
+    if (arg == '-h' || arg == '--help') {
       continue;
     }
 
-    if (arg == '--app' || arg == '-a') {
-      if (i + 1 < args.length) appArg = args[++i];
-      continue;
-    }
-    final inlineApp = matchOption(arg, const ['--app', '-a'], i);
-    if (inlineApp != null) {
-      appArg = inlineApp;
-      continue;
-    }
-
-    if (arg == '--breakpoints' || arg == '-b') {
-      if (i + 1 < args.length) breakpointsArg = args[++i];
-      continue;
-    }
-    final inlineBp = matchOption(arg, const ['--breakpoints', '-b'], i);
-    if (inlineBp != null) {
-      breakpointsArg = inlineBp;
-      continue;
-    }
-
-    if (arg == '--playground' || arg == '-p') {
-      playgroundArg = true;
-      continue;
-    }
-    if (arg == '--no-playground') {
-      playgroundArg = false;
-      continue;
-    }
-    final inlinePg = matchOption(arg, const ['--playground', '-p'], i);
-    if (inlinePg != null) {
-      playgroundArg = parseBoolFlag(inlinePg) ?? true;
-      continue;
-    }
-
-    if (arg == '--remote-device' || arg == '--remote-devices') {
-      if (i + 1 < args.length) remoteDevicesArg = args[++i];
-      continue;
-    }
-    final inlineRemote =
-        matchOption(arg, const ['--remote-device', '--remote-devices'], i);
-    if (inlineRemote != null) {
-      remoteDevicesArg = inlineRemote;
-      continue;
-    }
-
-    if (!arg.startsWith('-')) {
-      if (appArg == null) {
-        appArg = arg;
-      } else {
-        configArg ??= arg;
+    if (arg == '-D') {
+      if (i + 1 >= args.length) {
+        throw const FormatException('Missing value for -D');
       }
+      addVariables(args[++i]);
+      continue;
+    }
+    if (arg.startsWith('-D=')) {
+      addVariables(arg.substring(3));
+      continue;
+    }
+    if (arg.startsWith('-D') && arg.length > 2) {
+      addVariables(arg.substring(2));
+      continue;
+    }
+
+    if (arg.startsWith('--')) {
+      final eqIdx = arg.indexOf('=');
+      final rawFlag = eqIdx != -1 ? arg.substring(0, eqIdx) : arg;
+      final inlineVal = eqIdx != -1 ? arg.substring(eqIdx + 1) : null;
+      final name = rawFlag.substring(2);
+
+      if (name.startsWith('no-') || name.contains('-')) {
+        throw FormatException(
+          "Unsupported flag '$rawFlag'. Use strict camelCase flags (e.g. --playground=false, --remoteDevices, --mainAv).",
+        );
+      }
+
+      if (!GingaConfig.launchKeys.contains(name)) {
+        throw FormatException("Unknown flag '$rawFlag'");
+      }
+
+      if (_boolKeys.contains(name)) {
+        result[name] =
+            inlineVal != null ? parseStrictCliBool(inlineVal, rawFlag) : true;
+        continue;
+      }
+
+      final value = inlineVal ??
+          (i + 1 < args.length
+              ? args[++i]
+              : throw FormatException("Missing value for '$rawFlag'"));
+
+      if (name == 'variables') {
+        addVariables(value);
+      } else {
+        result[name] = value;
+      }
+      continue;
+    }
+
+    if (arg.startsWith('-') && arg.length >= 2) {
+      final eqIdx = arg.indexOf('=');
+      final rawFlag = eqIdx != -1 ? arg.substring(0, eqIdx) : arg;
+      final inlineVal = eqIdx != -1 ? arg.substring(eqIdx + 1) : null;
+      final canonical = shortToCanonical[rawFlag];
+      if (canonical == null) {
+        throw FormatException("Unknown flag '$rawFlag'");
+      }
+
+      if (_boolKeys.contains(canonical)) {
+        result[canonical] =
+            inlineVal != null ? parseStrictCliBool(inlineVal, rawFlag) : true;
+        continue;
+      }
+
+      final value = inlineVal ??
+          (i + 1 < args.length
+              ? args[++i]
+              : throw FormatException("Missing value for '$rawFlag'"));
+      result[canonical] = value;
+      continue;
+    }
+
+    if (positionalApp == null && !result.containsKey('app')) {
+      positionalApp = arg;
+    } else if (positionalConfig == null && !result.containsKey('config')) {
+      positionalConfig = arg;
+    } else {
+      throw FormatException("Unexpected positional argument '$arg'");
     }
   }
 
-  if (appArg != null && appArg.toLowerCase().endsWith('.json')) {
-    configArg ??= appArg;
-    appArg = null;
+  if (positionalApp != null && positionalApp.toLowerCase().endsWith('.json')) {
+    positionalConfig ??= positionalApp;
+    positionalApp = null;
   }
 
-  return (
-    app: appArg,
-    config: configArg,
-    breakpoints: breakpointsArg,
-    playground: playgroundArg,
-    remoteDevices: remoteDevicesArg,
-  );
+  if (positionalApp != null && !result.containsKey('app')) {
+    result['app'] = positionalApp;
+  }
+  if (positionalConfig != null && !result.containsKey('config')) {
+    result['config'] = positionalConfig;
+  }
+  if (variables.isNotEmpty) {
+    result['variables'] = variables;
+  }
+
+  return result;
 }
 
-({
-  String? app,
-  String? config,
-  String? breakpoints,
-  bool? playground,
-  String? remoteDevices,
-}) _resolveEnvAndWeb({
-  Map<String, String>? environment,
-  Uri? webUri,
+Map<String, dynamic> parseEnvToMap(
+  Map<String, String> environment, {
+  bool allowBareKeys = false,
 }) {
-  if (environment != null) {
-    final fromEnv = (
-      app: _lookupMap(environment, const ['GINGA_APP']),
-      config: _lookupMap(environment, const ['GINGA_CONFIG']),
-      breakpoints: _lookupMap(environment, const ['GINGA_BREAKPOINTS']),
-      playground:
-          parseBoolFlag(_lookupMap(environment, const ['GINGA_PLAYGROUND'])),
-      remoteDevices: _lookupMap(environment, const [
-        'GINGA_REMOTE_DEVICES',
-        'GINGA_REMOTE_DEVICE',
-        'remote-devices',
-        'remote_devices',
-      ]),
-    );
-    if (webUri == null) return fromEnv;
-    final fromUri = _parseFromUri(webUri);
-    return (
-      app: _firstNonEmpty(fromEnv.app, fromUri.app),
-      config: _firstNonEmpty(fromEnv.config, fromUri.config),
-      breakpoints: _firstNonEmpty(fromEnv.breakpoints, fromUri.breakpoints),
-      playground: fromEnv.playground ?? fromUri.playground,
-      remoteDevices:
-          _firstNonEmpty(fromEnv.remoteDevices, fromUri.remoteDevices),
-    );
-  }
+  final result = <String, dynamic>{};
+  final variables = <String, String>{};
 
-  const defineApp = String.fromEnvironment('GINGA_APP');
-  const defineConfig = String.fromEnvironment('GINGA_CONFIG');
-  const definePlayground = String.fromEnvironment('GINGA_PLAYGROUND');
-  const defineBreakpoints = String.fromEnvironment('GINGA_BREAKPOINTS');
-  const defineRemoteDevices = String.fromEnvironment('GINGA_REMOTE_DEVICES');
-  const defineRemoteDevice = String.fromEnvironment('GINGA_REMOTE_DEVICE');
-
-  String? appEnv = defineApp.isNotEmpty ? defineApp : null;
-  String? configEnv = defineConfig.isNotEmpty ? defineConfig : null;
-  bool? playgroundEnv = definePlayground.isNotEmpty
-      ? (parseBoolFlag(definePlayground) ?? true)
-      : null;
-  String? breakpointsEnv =
-      defineBreakpoints.isNotEmpty ? defineBreakpoints : null;
-  String? remoteDevicesEnv = defineRemoteDevices.isNotEmpty
-      ? defineRemoteDevices
-      : (defineRemoteDevice.isNotEmpty ? defineRemoteDevice : null);
-
-  if (!kIsWeb) {
-    final osEnv = Platform.environment;
-    appEnv ??= _lookupMap(osEnv, const ['GINGA_APP']);
-    configEnv ??= _lookupMap(osEnv, const ['GINGA_CONFIG']);
-    playgroundEnv ??=
-        parseBoolFlag(_lookupMap(osEnv, const ['GINGA_PLAYGROUND']));
-    breakpointsEnv ??= _lookupMap(osEnv, const ['GINGA_BREAKPOINTS']);
-    remoteDevicesEnv ??= _lookupMap(osEnv, const [
-      'GINGA_REMOTE_DEVICES',
-      'GINGA_REMOTE_DEVICE',
-    ]);
-  }
-
-  if (kIsWeb || webUri != null) {
-    final effectiveUri = webUri ?? (kIsWeb ? _safeBaseUri() : null);
-    final fromUri = effectiveUri != null ? _parseFromUri(effectiveUri) : null;
-
-    if (kIsWeb) {
-      if (appEnv == null || appEnv.isEmpty) {
-        try {
-          appEnv = _firstNonEmpty(getGingaApp(), fromUri?.app);
-        } catch (e) {
-          _logger.warning('Failed to read app path on web: $e');
-        }
+  for (final entry in _envKeyAliases.entries) {
+    final canonical = entry.key;
+    final candidates = [
+      ...entry.value,
+      if (allowBareKeys) canonical,
+    ];
+    String? rawVal;
+    for (final key in candidates) {
+      final candidate = environment[key];
+      if (candidate != null && candidate.trim().isNotEmpty) {
+        rawVal = candidate.trim();
+        break;
       }
-      if (playgroundEnv == null) {
-        try {
-          playgroundEnv = getGingaPlayground() ?? fromUri?.playground;
-        } catch (e) {
-          _logger.warning('Failed to read playground flag on web: $e');
-        }
-      }
-      if (remoteDevicesEnv == null || remoteDevicesEnv.isEmpty) {
-        try {
-          final webDevices = getGingaRemoteDevices();
-          if (webDevices != null && webDevices.isNotEmpty) {
-            remoteDevicesEnv = webDevices.join(',');
-          } else {
-            remoteDevicesEnv = fromUri?.remoteDevices;
-          }
-        } catch (e) {
-          _logger.warning('Failed to read remote-devices on web: $e');
-        }
-      }
-    } else if (fromUri != null) {
-      appEnv ??= fromUri.app;
-      playgroundEnv ??= fromUri.playground;
-      remoteDevicesEnv ??= fromUri.remoteDevices;
     }
-
-    if (fromUri != null) {
-      configEnv ??= fromUri.config;
-      breakpointsEnv ??= fromUri.breakpoints;
+    if (rawVal == null) continue;
+    if (_boolKeys.contains(canonical)) {
+      final parsed = parseBoolFlag(rawVal);
+      if (parsed == null) {
+        throw FormatException(
+          "Invalid boolean value '$rawVal' for '$canonical'",
+        );
+      }
+      result[canonical] = parsed;
+    } else if (canonical == 'variables') {
+      variables.addAll(parseVariables(rawVal));
+    } else {
+      result[canonical] = rawVal;
     }
   }
 
-  return (
-    app: appEnv,
-    config: configEnv,
-    breakpoints: breakpointsEnv,
-    playground: playgroundEnv,
-    remoteDevices: remoteDevicesEnv,
+  if (allowBareKeys) {
+    for (final entry in environment.entries) {
+      final key = entry.key;
+      final val = entry.value.trim();
+      if (val.isEmpty) continue;
+      if (GingaConfig.isSupportedVariableGroupKey(key) &&
+          key.contains('.') &&
+          !_envKeyAliases.containsKey(key)) {
+        variables[key] = val;
+      }
+    }
+  }
+
+  if (variables.isNotEmpty) {
+    result['variables'] = variables;
+  }
+
+  return result;
+}
+
+Map<String, String> _readCompileTimeDefines() {
+  final defines = <String, String>{};
+
+  void addIfNonEmpty(String key, String value) {
+    if (value.isNotEmpty) {
+      defines[key] = value;
+    }
+  }
+
+  addIfNonEmpty('GINGA_config', const String.fromEnvironment('GINGA_config'));
+  addIfNonEmpty('GINGA_CONFIG', const String.fromEnvironment('GINGA_CONFIG'));
+  addIfNonEmpty('config', const String.fromEnvironment('config'));
+
+  addIfNonEmpty('GINGA_app', const String.fromEnvironment('GINGA_app'));
+  addIfNonEmpty('GINGA_APP', const String.fromEnvironment('GINGA_APP'));
+  addIfNonEmpty('app', const String.fromEnvironment('app'));
+
+  addIfNonEmpty(
+    'GINGA_playground',
+    const String.fromEnvironment('GINGA_playground'),
   );
+  addIfNonEmpty(
+    'GINGA_PLAYGROUND',
+    const String.fromEnvironment('GINGA_PLAYGROUND'),
+  );
+  addIfNonEmpty('playground', const String.fromEnvironment('playground'));
+
+  addIfNonEmpty('GINGA_ccws', const String.fromEnvironment('GINGA_ccws'));
+  addIfNonEmpty('GINGA_CCWS', const String.fromEnvironment('GINGA_CCWS'));
+  addIfNonEmpty('ccws', const String.fromEnvironment('ccws'));
+
+  addIfNonEmpty(
+    'GINGA_breakpoints',
+    const String.fromEnvironment('GINGA_breakpoints'),
+  );
+  addIfNonEmpty(
+    'GINGA_BREAKPOINTS',
+    const String.fromEnvironment('GINGA_BREAKPOINTS'),
+  );
+  addIfNonEmpty('breakpoints', const String.fromEnvironment('breakpoints'));
+
+  addIfNonEmpty('GINGA_bounds', const String.fromEnvironment('GINGA_bounds'));
+  addIfNonEmpty('GINGA_BOUNDS', const String.fromEnvironment('GINGA_BOUNDS'));
+  addIfNonEmpty('bounds', const String.fromEnvironment('bounds'));
+
+  addIfNonEmpty(
+    'GINGA_variables',
+    const String.fromEnvironment('GINGA_variables'),
+  );
+  addIfNonEmpty(
+    'GINGA_VARIABLES',
+    const String.fromEnvironment('GINGA_VARIABLES'),
+  );
+  addIfNonEmpty('variables', const String.fromEnvironment('variables'));
+
+  addIfNonEmpty('GINGA_users', const String.fromEnvironment('GINGA_users'));
+  addIfNonEmpty('GINGA_USERS', const String.fromEnvironment('GINGA_USERS'));
+  addIfNonEmpty('users', const String.fromEnvironment('users'));
+
+  addIfNonEmpty('GINGA_mainAv', const String.fromEnvironment('GINGA_mainAv'));
+  addIfNonEmpty('GINGA_MAINAV', const String.fromEnvironment('GINGA_MAINAV'));
+  addIfNonEmpty('mainAv', const String.fromEnvironment('mainAv'));
+
+  addIfNonEmpty(
+    'GINGA_startMainAv',
+    const String.fromEnvironment('GINGA_startMainAv'),
+  );
+  addIfNonEmpty(
+    'GINGA_STARTMAINAV',
+    const String.fromEnvironment('GINGA_STARTMAINAV'),
+  );
+  addIfNonEmpty('startMainAv', const String.fromEnvironment('startMainAv'));
+
+  addIfNonEmpty(
+    'GINGA_remoteDevices',
+    const String.fromEnvironment('GINGA_remoteDevices'),
+  );
+  addIfNonEmpty(
+    'GINGA_REMOTEDEVICES',
+    const String.fromEnvironment('GINGA_REMOTEDEVICES'),
+  );
+  addIfNonEmpty(
+    'remoteDevices',
+    const String.fromEnvironment('remoteDevices'),
+  );
+
+  return defines;
+}
+
+Map<String, String> _fragmentParams(Uri uri) {
+  if (!uri.hasFragment || !uri.fragment.contains('=')) return const {};
+  try {
+    return Uri.splitQueryString(uri.fragment);
+  } catch (_) {
+    return const {};
+  }
+}
+
+Map<String, dynamic> parseWebUriToMap(Uri uri) {
+  final result = <String, dynamic>{};
+  final variables = <String, String>{};
+
+  final cleanPath = uri.path.replaceAll(RegExp(r'/index\.html$'), '');
+  if (uri.path.contains('/playground')) {
+    result['playground'] = true;
+  } else if (cleanPath.endsWith('/gingaf') ||
+      cleanPath.endsWith('/gingaf/') ||
+      cleanPath.endsWith('/player') ||
+      cleanPath.endsWith('/player/')) {
+    result['playground'] = false;
+  }
+
+  final combinedParams = <String, String>{
+    ..._fragmentParams(uri),
+    ...uri.queryParameters,
+  };
+
+  for (final entry in combinedParams.entries) {
+    final key = entry.key;
+    final val = entry.value.trim();
+
+    if (_webOverlayQueryKeys.contains(key)) {
+      if (val.isNotEmpty && parseBoolFlag(val) == null) {
+        throw FormatException(
+          "Invalid boolean value '$val' for query parameter '$key'",
+        );
+      }
+      continue;
+    }
+
+    if (GingaConfig.launchKeys.contains(key)) {
+      if (_boolKeys.contains(key)) {
+        if (val.isEmpty) {
+          result[key] = true;
+        } else {
+          final parsed = parseBoolFlag(val);
+          if (parsed == null) {
+            throw FormatException(
+              "Invalid boolean value '$val' for query parameter '$key'",
+            );
+          }
+          result[key] = parsed;
+        }
+      } else if (key == 'variables') {
+        if (val.isNotEmpty) {
+          variables.addAll(parseVariables(val));
+        }
+      } else if (val.isNotEmpty) {
+        result[key] = val;
+      }
+      continue;
+    }
+
+    if (GingaConfig.isSupportedVariableGroupKey(key) && key.contains('.')) {
+      variables[key] = val;
+      continue;
+    }
+
+    throw FormatException(
+      "Unsupported query parameter '$key'. Use strict camelCase parameters.",
+    );
+  }
+
+  if (variables.isNotEmpty) {
+    result['variables'] = variables;
+  }
+
+  return result;
 }
 
 Uri? _safeBaseUri() {
   try {
-    return Uri.base;
+    return getCurrentWebUri() ?? Uri.base;
   } catch (_) {
     return null;
   }
 }
 
-({
-  String? app,
-  String? config,
-  String? breakpoints,
-  bool? playground,
-  String? remoteDevices,
-}) _parseFromUri(Uri uri) {
-  final params = uri.queryParameters;
-  final app = lookupQueryParam(params, const [
-    'ginga_app',
-    'app',
-    'src',
-    'appSrc',
-  ]);
-  final config = lookupQueryParam(params, const [
-    'GINGA_CONFIG',
-    'ginga_config',
-    'config',
-  ]);
-  final breakpoints = lookupQueryParam(params, const [
-    'GINGA_BREAKPOINTS',
-    'ginga_breakpoints',
-    'breakpoints',
-  ]);
-  final remoteDevices = lookupQueryParam(params, remoteDeviceParamKeys);
+Future<GingaLaunchResult> resolveGingaConfig({
+  GingaCC? gingacc,
+  List<String> args = const [],
+  Map<String, String>? environment,
+  Map<String, String>? dartDefines,
+  Uri? webUri,
+  Map<String, dynamic>? hostOverrides,
+  bool? isWeb,
+}) async {
+  final cc = gingacc ?? GingaCC();
+  final effectiveIsWeb = isWeb ?? kIsWeb;
 
-  bool? playground;
-  if (uri.path.contains('/playground')) {
-    playground = true;
-  } else if (params.containsKey('playground') ||
-      params.containsKey('ginga_playground')) {
-    final val = params['playground'] ?? params['ginga_playground'];
-    playground = parseBoolFlag(val) ?? true;
-  } else if (uri.path.contains('/gingaf') || uri.path.contains('/player')) {
-    playground = false;
+  if (isHelpRequested(args)) {
+    return (
+      config: cc.config,
+      hasExplicitConfig: false,
+      isHelpRequested: true,
+      isStandaloneRemoteDevice: false,
+      hasNoLaunchTarget: false,
+    );
   }
 
+  final cliMap = parseCliArgsToMap(args);
+  final effectiveWebUri = webUri ?? (effectiveIsWeb ? _safeBaseUri() : null);
+  final webMap = effectiveWebUri != null
+      ? parseWebUriToMap(effectiveWebUri)
+      : <String, dynamic>{};
+  final layer1 = GingaConfig.mergeMaps(
+    [webMap, cliMap],
+    allowConfigKey: true,
+  );
+
+  final osEnvMap = environment != null
+      ? parseEnvToMap(environment)
+      : (!effectiveIsWeb
+          ? parseEnvToMap(Platform.environment)
+          : const <String, dynamic>{});
+  final defineSource = dartDefines ??
+      (environment == null
+          ? _readCompileTimeDefines()
+          : const <String, String>{});
+  final definesMap = parseEnvToMap(defineSource, allowBareKeys: true);
+  final layer2 = GingaConfig.mergeMaps(
+    [osEnvMap, definesMap],
+    allowConfigKey: true,
+  );
+
+  final layer3 = hostOverrides != null
+      ? GingaConfig.normalizeLayerMap(hostOverrides, allowConfigKey: true)
+      : (effectiveIsWeb
+          ? getWebHostConfigOverrides()
+          : const <String, dynamic>{});
+
+  final hasExplicitConfig =
+      (layer1['config']?.toString().trim().isNotEmpty ?? false) ||
+          (layer2['config']?.toString().trim().isNotEmpty ?? false) ||
+          (layer3['config']?.toString().trim().isNotEmpty ?? false);
+
+  final cfg = await cc.loadConfig(
+    null,
+    null,
+    layer1,
+    layer2,
+    layer3,
+  );
+
+  final hasApp = cfg.app != null && cfg.app!.trim().isNotEmpty;
+  final isStandaloneRemoteDevice = !cfg.playground &&
+      !hasApp &&
+      !hasExplicitConfig &&
+      cfg.remoteDevices.length == 1;
+  final hasNoLaunchTarget = !cfg.playground &&
+      !hasApp &&
+      !hasExplicitConfig &&
+      !isStandaloneRemoteDevice;
+
   return (
-    app: app,
-    config: config,
-    breakpoints: breakpoints,
-    playground: playground,
-    remoteDevices: remoteDevices,
+    config: cfg,
+    hasExplicitConfig: hasExplicitConfig,
+    isHelpRequested: false,
+    isStandaloneRemoteDevice: isStandaloneRemoteDevice,
+    hasNoLaunchTarget: hasNoLaunchTarget,
   );
 }

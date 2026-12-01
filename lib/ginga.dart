@@ -14,7 +14,6 @@ import 'package:ginga_appui/main_av_widget.dart';
 import 'package:ginga_appui/ncl_widget.dart' as ncl;
 import 'package:playground/playground.dart';
 
-import 'args.dart';
 import 'menu/settings_menu.dart';
 import 'menu/users_menu.dart';
 import 'remote_device_player_widget.dart';
@@ -29,14 +28,10 @@ class Ginga extends StatefulWidget {
   final GingaCC? gingacc;
   final String? content;
   final Map<String, String>? virtualFiles;
-  final GingaArgs? args;
-  final List<String>? initialRemoteDevices;
 
   const Ginga({
     super.key,
     this.gingacc,
-    this.args,
-    this.initialRemoteDevices,
   })  : content = null,
         virtualFiles = null;
 
@@ -45,12 +40,7 @@ class Ginga extends StatefulWidget {
     super.key,
     this.virtualFiles,
     this.gingacc,
-    this.args,
-    this.initialRemoteDevices,
   });
-
-  List<String>? get effectiveRemoteDevices =>
-      initialRemoteDevices ?? args?.remoteDevices;
 
   @override
   State<Ginga> createState() => GingaState();
@@ -113,7 +103,7 @@ class GingaState extends State<Ginga> {
       setState(() {
         mainAVWidget = MainAVWidget(
           key: _mainAvKey,
-          src: _gingacc.config.mainAvSrc,
+          src: _gingacc.config.mainAv,
         );
       });
     }
@@ -125,9 +115,8 @@ class GingaState extends State<Ginga> {
     _gingacc = widget.gingacc ?? GingaCC();
     if (widget.content != null) {
       _mainAppContent = widget.content;
-      if (_gingacc.config.appSrc == null ||
-          _gingacc.config.appSrc!.trim().isEmpty) {
-        _gingacc.config.appSrc = 'main.ncl';
+      if (_gingacc.config.app == null || _gingacc.config.app!.trim().isEmpty) {
+        _gingacc.config.app = 'main.ncl';
       }
     }
     final isOverlay = isTv30Testbed();
@@ -145,21 +134,20 @@ class GingaState extends State<Ginga> {
       }
     }
     _showCatalogSelector = widget.content == null &&
-        (_gingacc.config.appSrc == null ||
-            _gingacc.config.appSrc!.trim().isEmpty);
-    if (_gingacc.config.enablePlayground) {
+        (_gingacc.config.app == null || _gingacc.config.app!.trim().isEmpty);
+    if (_gingacc.config.playground) {
       _isRunning = false;
     } else {
       _isRunning = true;
-      if (_gingacc.config.startWithMainAv && !isOverlay) {
+      if (_gingacc.config.startMainAv && !isOverlay) {
         mainAVWidget = MainAVWidget(
           key: _mainAvKey,
-          src: _gingacc.config.mainAvSrc,
+          src: _gingacc.config.mainAv,
         );
       }
     }
 
-    if (_gingacc.config.startWithCCWS) {
+    if (_gingacc.config.ccws) {
       _gingacc.ccws.start(
         enableSsdp:
             !kIsWeb && !Platform.environment.containsKey('FLUTTER_TEST'),
@@ -200,7 +188,7 @@ class GingaState extends State<Ginga> {
       try {
         const channel = MethodChannel('gingaf/window');
         await channel.invokeMethod('autoResize', {
-          'playground': _gingacc.config.enablePlayground,
+          'playground': _gingacc.config.playground,
         });
       } catch (_) {}
     }
@@ -212,12 +200,12 @@ class GingaState extends State<Ginga> {
     if (!_initialized) {
       _initialized = true;
       _autoResizeWindow();
-      final requestedRemoteDevices = widget.effectiveRemoteDevices ??
-          (kIsWeb ? getGingaRemoteDevices() : null) ??
-          extractRemoteDevicesFromSrc(_gingacc.config.appSrc);
+      final requestedRemoteDevices = _gingacc.config.remoteDevices.isNotEmpty
+          ? _gingacc.config.remoteDevices
+          : extractRemoteDevicesFromSrc(_gingacc.config.app);
       if (requestedRemoteDevices.isNotEmpty) {
         unawaited(_initializeStartup(requestedRemoteDevices));
-      } else if (_gingacc.config.enablePlayground) {
+      } else if (_gingacc.config.playground) {
         _loadMainAppContent();
       } else {
         _setupApp();
@@ -239,14 +227,12 @@ class GingaState extends State<Ginga> {
 
   Future<void> _initializeStartup(List<String> requestedRemoteDevices) async {
     for (final rawClass in requestedRemoteDevices) {
-      final trimmed = rawClass.trim();
-      if (trimmed.isEmpty) continue;
-      final normalizedClass =
-          trimmed == 'acessibility' ? 'accessibility' : trimmed;
+      final normalizedClass = normalizeRemoteDeviceClass(rawClass);
+      if (normalizedClass.isEmpty) continue;
       await _addRemoteDeviceFromPlayground(normalizedClass);
     }
     if (!mounted) return;
-    if (_gingacc.config.enablePlayground) {
+    if (_gingacc.config.playground) {
       await _loadMainAppContent();
     } else {
       _setupApp();
@@ -263,7 +249,7 @@ class GingaState extends State<Ginga> {
       }
       return;
     }
-    final appSrc = _gingacc.config.appSrc;
+    final appSrc = _gingacc.config.app;
     if (appSrc != null) {
       if (appSrc.trim().startsWith('<')) {
         _mainAppContent = appSrc;
@@ -284,12 +270,12 @@ class GingaState extends State<Ginga> {
   }
 
   void _setupApp() {
-    final appSrc = _gingacc.config.appSrc;
-    if (_gingacc.config.enablePlayground && _mainAppContent == null) {
+    final appSrc = _gingacc.config.app;
+    if (_gingacc.config.playground && _mainAppContent == null) {
       _loadMainAppContent();
     }
     if (appSrc != null) {
-      final editorFiles = _gingacc.config.enablePlayground
+      final editorFiles = _gingacc.config.playground
           ? _playgroundKey.currentState?.allFileContents
           : null;
       final virtualFiles = (widget.virtualFiles != null || editorFiles != null)
@@ -298,10 +284,9 @@ class GingaState extends State<Ginga> {
               ...?editorFiles,
             }
           : null;
-      final content =
-          (_gingacc.config.enablePlayground || widget.content != null)
-              ? (_mainAppContent ?? widget.content)
-              : null;
+      final content = (_gingacc.config.playground || widget.content != null)
+          ? (_mainAppContent ?? widget.content)
+          : null;
 
       void onBreakpointHit(Object? media, Object? action, int line) {
         if (!_isPaused) {
@@ -362,7 +347,7 @@ class GingaState extends State<Ginga> {
       mainAVWidget = null;
     });
     _stopServices();
-    if (_gingacc.config.startWithCCWS) {
+    if (_gingacc.config.ccws) {
       _gingacc.ccws.start(
         enableSsdp:
             !kIsWeb && !Platform.environment.containsKey('FLUTTER_TEST'),
@@ -370,7 +355,7 @@ class GingaState extends State<Ginga> {
     }
     _nclAppKey = GlobalKey<ncl.NclWidgetState>();
     _mainAvKey = GlobalKey<MainAVWidgetState>();
-    if (_gingacc.config.startWithMainAv) {
+    if (_gingacc.config.startMainAv) {
       _ensureMainAvMounted();
     }
     setState(() {
@@ -383,7 +368,7 @@ class GingaState extends State<Ginga> {
     required bool resetIfMissing,
     bool fromCatalog = false,
   }) async {
-    final enablePlayground = _gingacc.config.enablePlayground;
+    final enablePlayground = _gingacc.config.playground;
     final currentBps = List<int>.from(_gingacc.config.breakpoints);
 
     String? configJson;
@@ -433,8 +418,8 @@ class GingaState extends State<Ginga> {
       if (!resetIfMissing &&
           _lastAppliedConfigJson == configJson &&
           _lastAppliedAppPath == appPath) {
-        if (appPath != null && _gingacc.config.appSrc != appPath) {
-          _gingacc.config = _gingacc.config.copyWith(appSrc: appPath);
+        if (appPath != null && _gingacc.config.app != appPath) {
+          _gingacc.config = _gingacc.config.copyWith(app: appPath);
         }
         return;
       }
@@ -447,8 +432,8 @@ class GingaState extends State<Ginga> {
         _lastAppliedConfigJson = configJson;
         _lastAppliedAppPath = appPath;
         _gingacc.config = loadedCfg.copyWith(
-          appSrc: appPath ?? loadedCfg.appSrc,
-          enablePlayground: enablePlayground,
+          app: appPath ?? loadedCfg.app,
+          playground: enablePlayground,
           breakpoints:
               currentBps.isNotEmpty ? currentBps : loadedCfg.breakpoints,
         );
@@ -462,22 +447,22 @@ class GingaState extends State<Ginga> {
       _lastAppliedConfigJson = null;
       _lastAppliedAppPath = appPath;
       _gingacc.config = GingaConfig(
-        appSrc: appPath,
-        startWithCCWS: true,
-        enablePlayground: enablePlayground,
+        app: appPath,
+        ccws: true,
+        playground: enablePlayground,
         breakpoints: currentBps,
       );
-    } else if (appPath != null && _gingacc.config.appSrc != appPath) {
+    } else if (appPath != null && _gingacc.config.app != appPath) {
       _lastAppliedAppPath = appPath;
       _gingacc.config = _gingacc.config.copyWith(
-        appSrc: appPath,
+        app: appPath,
       );
     }
   }
 
   Future<void> _runFromPlayground() async {
     final appSrc =
-        _gingacc.config.appSrc ?? _playgroundKey.currentState?.activeFilePath;
+        _gingacc.config.app ?? _playgroundKey.currentState?.activeFilePath;
     final srcDevices = extractRemoteDevicesFromSrc(appSrc);
     if (srcDevices.isNotEmpty) {
       await _ensureRemoteDevicesOpened(srcDevices);
@@ -498,7 +483,7 @@ class GingaState extends State<Ginga> {
         await _gingacc.ccws.start(enableSsdp: true);
         final proc = await Process.start(
           Platform.resolvedExecutable,
-          ['--remote-device=$deviceClass'],
+          ['--remoteDevices=$deviceClass'],
           workingDirectory: Directory.current.path,
         );
         _spawnedCompanionProcesses.add(proc);
@@ -530,7 +515,7 @@ class GingaState extends State<Ginga> {
             'text/plain',
           ];
 
-    final editorFiles = _gingacc.config.enablePlayground
+    final editorFiles = _gingacc.config.playground
         ? _playgroundKey.currentState?.allFileContents
         : null;
     final virtualFiles = (widget.virtualFiles != null || editorFiles != null)
@@ -690,7 +675,7 @@ class GingaState extends State<Ginga> {
       final changes = _gingacc.config.users.diffNewCurrentUser(user.id);
       _gingacc.config.users.setCurrentUser(user.id);
       for (final entry in changes.entries) {
-        _gingacc.config.systemVariables[entry.key] = entry.value;
+        _gingacc.config.variables[entry.key] = entry.value;
         _nclAppKey.currentState?.nclDocument?.dispatchSettingsUpdate(
             entry.key, entry.value,
             userId: 'currentUser');
@@ -707,7 +692,7 @@ class GingaState extends State<Ginga> {
           closeUsersOverlay();
           return true;
         }
-        if ((kIsWeb && !isTv30Testbed()) || _gingacc.config.enablePlayground) {
+        if ((kIsWeb && !isTv30Testbed()) || _gingacc.config.playground) {
           return false;
         }
         _logger.info('Captured ESC in Window, stopping app and mainAV.');
@@ -833,7 +818,7 @@ class GingaState extends State<Ginga> {
   }
 
   Future<void> _toggleTopBarCatalog() async {
-    if (_gingacc.config.enablePlayground) {
+    if (_gingacc.config.playground) {
       await _playgroundKey.currentState?.toggleCatalog();
       if (mounted) {
         setState(() {
@@ -940,26 +925,20 @@ class GingaState extends State<Ginga> {
 
   Widget _buildTopMenuBar(BuildContext context) {
     final editorState = _playgroundKey.currentState;
-    final isPlayground = _gingacc.config.enablePlayground;
-    final isCatalogOpen = isPlayground
-        ? _isPlaygroundCatalogOpen
-        : _isPlayerCatalogOpen;
+    final isPlayground = _gingacc.config.playground;
+    final isCatalogOpen =
+        isPlayground ? _isPlaygroundCatalogOpen : _isPlayerCatalogOpen;
     final isDebugging = editorState?.isDebugging == true;
     final isDebugPaused = editorState?.isPaused == true;
     final isHtmlApp = isPlayground
         ? (editorState != null
             ? editorState.isHtmlApplication
-            : (_gingacc.config.appSrc
-                        ?.toLowerCase()
-                        .endsWith('.html') ==
-                    true ||
-                _gingacc.config.appSrc?.toLowerCase().endsWith('.htm') ==
-                    true ||
-                _gingacc.config.appSrc?.toLowerCase().endsWith('.xhtml') ==
-                    true))
-        : (_gingacc.config.appSrc?.toLowerCase().endsWith('.html') == true ||
-            _gingacc.config.appSrc?.toLowerCase().endsWith('.htm') == true ||
-            _gingacc.config.appSrc?.toLowerCase().endsWith('.xhtml') == true);
+            : (_gingacc.config.app?.toLowerCase().endsWith('.html') == true ||
+                _gingacc.config.app?.toLowerCase().endsWith('.htm') == true ||
+                _gingacc.config.app?.toLowerCase().endsWith('.xhtml') == true))
+        : (_gingacc.config.app?.toLowerCase().endsWith('.html') == true ||
+            _gingacc.config.app?.toLowerCase().endsWith('.htm') == true ||
+            _gingacc.config.app?.toLowerCase().endsWith('.xhtml') == true);
     final currentPaused =
         _isPaused || (_nclAppKey.currentState?.isPaused ?? false);
     final hasBreakpoints = editorState != null
@@ -1366,7 +1345,7 @@ class GingaState extends State<Ginga> {
             onClose: closeUsersOverlay,
             onUserSelected: (_) => closeUsersOverlay(),
             dispatchCurrentUserUpdate: (name, value) {
-              _gingacc.config.systemVariables[name] = value;
+              _gingacc.config.variables[name] = value;
               _nclAppKey.currentState?.nclDocument
                   ?.dispatchSettingsUpdate(name, value, userId: 'currentUser');
             },
@@ -1416,7 +1395,7 @@ class GingaState extends State<Ginga> {
     }
 
     final isOverlay = isTv30Testbed();
-    final planeBounds = _gingacc.config.graphicPlaneBounds;
+    final planeBounds = _gingacc.config.bounds;
     final planeWidth = planeBounds.width > 0 ? planeBounds.width : 1280.0;
     final planeHeight = planeBounds.height > 0 ? planeBounds.height : 720.0;
     final useNativeOverlayLayout = !kIsWeb &&
@@ -1569,7 +1548,7 @@ class GingaState extends State<Ginga> {
       ),
       home: NotificationListener<ncl.NclWidgetExitNotification>(
         onNotification: (notification) {
-          if (_gingacc.config.enablePlayground) {
+          if (_gingacc.config.playground) {
             _logger.info(
                 'Received NclWidgetExitNotification in playground mode. Keeping playground active.');
             setState(() {
@@ -1593,7 +1572,7 @@ class GingaState extends State<Ginga> {
                     Expanded(
                       child: Builder(
                         builder: (context) {
-                          final isCatalogOpen = _gingacc.config.enablePlayground
+                          final isCatalogOpen = _gingacc.config.playground
                               ? _isPlaygroundCatalogOpen
                               : _isPlayerCatalogOpen;
                           return Stack(
@@ -1601,7 +1580,7 @@ class GingaState extends State<Ginga> {
                             children: [
                               Offstage(
                                 offstage: isCatalogOpen,
-                                child: _gingacc.config.enablePlayground
+                                child: _gingacc.config.playground
                                     ? Row(
                                         crossAxisAlignment:
                                             CrossAxisAlignment.stretch,
@@ -1618,8 +1597,7 @@ class GingaState extends State<Ginga> {
                                                   embedCatalog: false,
                                                   content:
                                                       _mainAppContent ?? '',
-                                                  filePath:
-                                                      _gingacc.config.appSrc,
+                                                  filePath: _gingacc.config.app,
                                                   gingacc: _gingacc,
                                                   isRunning: _isRunning,
                                                   showCatalogSelector:
@@ -1694,7 +1672,7 @@ class GingaState extends State<Ginga> {
                               ),
                               if (isCatalogOpen)
                                 Positioned.fill(
-                                  child: _gingacc.config.enablePlayground
+                                  child: _gingacc.config.playground
                                       ? AppCatalogView(
                                           key: const Key('catalog_grid_dialog'),
                                           examples: _playgroundKey.currentState
@@ -1703,7 +1681,7 @@ class GingaState extends State<Ginga> {
                                           selectedExample: _playgroundKey
                                                   .currentState
                                                   ?.selectedExample ??
-                                              _gingacc.config.appSrc,
+                                              _gingacc.config.app,
                                           onSelected: (selected) async {
                                             await _playgroundKey.currentState
                                                 ?.selectCatalogExample(

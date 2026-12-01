@@ -52,8 +52,7 @@ void main() {
       );
     });
 
-    test('parses strict ABNT named colors and rejects non-ABNT names',
-        () {
+    test('parses strict ABNT named colors and rejects non-ABNT names', () {
       expect(parseNclColor('transparent'), equals(const Color(0x00000000)));
       expect(parseNclColor('white'), equals(const Color(0xFFFFFFFF)));
       expect(parseNclColor('black'), equals(const Color(0xFF000000)));
