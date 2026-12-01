@@ -1,5 +1,5 @@
 {
-    "usersDataJson": [
+    "users": [
         {
             "id": "u1",
             "name": "Bob",
