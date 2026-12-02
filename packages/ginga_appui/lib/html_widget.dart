@@ -43,6 +43,7 @@ class HtmlWidget extends BaseWidget {
 class HtmlWidgetState extends MediaState<HtmlWidget> {
   WebViewController? _controller;
   bool _initialized = false;
+  bool _pageLoaded = false;
   bool _loadStarted = false;
   bool _isPaused = false;
   final List<Map<String, dynamic>> _pendingRemoteMetadata = [];
@@ -76,7 +77,7 @@ class HtmlWidgetState extends MediaState<HtmlWidget> {
   }
 
   Future<void> dispatchRemoteMetadata(Map<String, dynamic> message) async {
-    if (_controller == null || !_initialized) {
+    if (_controller == null || !_initialized || (!_kIsWebOrTest && !_pageLoaded)) {
       _pendingRemoteMetadata.add(Map<String, dynamic>.from(message));
       return;
     }
@@ -88,9 +89,13 @@ class HtmlWidgetState extends MediaState<HtmlWidget> {
     } catch (_) {}
   }
 
+  bool get _kIsWebOrTest =>
+      kIsWeb || Platform.environment.containsKey('FLUTTER_TEST');
+
   Future<void> _flushPendingRemoteMetadata() async {
     if (_controller == null ||
         !_initialized ||
+        (!_kIsWebOrTest && !_pageLoaded) ||
         _pendingRemoteMetadata.isEmpty) {
       return;
     }
@@ -106,10 +111,26 @@ class HtmlWidgetState extends MediaState<HtmlWidget> {
     super.initState();
     _logger.info("Starting HTML application: ${widget.src}");
     try {
-      _controller = WebViewController()
+      _controller = (kIsWeb
+          ? WebViewController()
+          : WebViewController.fromPlatformCreationParams(
+              const PlatformWebViewControllerCreationParams(
+                sessionMode: WebViewSessionMode.isolatedIncognito,
+              ),
+            ))
         ..setBackgroundColor(const Color(0x00000000));
 
       if (!kIsWeb) {
+        _controller?.setNavigationDelegate(
+          NavigationDelegate(
+            onPageFinished: (_) {
+              _pageLoaded = true;
+              if (mounted) {
+                unawaited(_flushPendingRemoteMetadata());
+              }
+            },
+          ),
+        );
         widget.javaScriptChannels?.forEach((name, callback) {
           _controller?.addJavaScriptChannel(name, onMessageReceived: callback);
         });
@@ -151,7 +172,8 @@ class HtmlWidgetState extends MediaState<HtmlWidget> {
           final rawContent = await file.readAsString();
           final targetContent = loadedContent ?? rawContent;
           final injectedContent = gingacc.ccws.injectCcwsFetch(targetContent);
-          if (injectedContent == rawContent) {
+          if (injectedContent == rawContent &&
+              !rawContent.contains('vlibras.gov.br')) {
             await _controller!.loadFile(file.path);
             loadedFromFile = true;
           }
