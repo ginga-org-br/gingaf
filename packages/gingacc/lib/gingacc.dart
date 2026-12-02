@@ -33,16 +33,22 @@ bool isXmlString(String? src) {
   return src.trim().startsWith('<');
 }
 
-enum GingaCCMode {
-  primary,
-  mirror,
-}
-
 class GingaCC {
-  final GingaCCMode mode;
-  final String primaryCcwsUrl;
+  final GingafMode gingafMode;
+  String ccwsUrl;
+  final String? discoveryUrl;
   GingaConfig config;
   late final CCWS ccws = CCWS(gingacc: this);
+
+  bool get isCcwsHost =>
+      gingafMode == GingafMode.appWithCcws ||
+      gingafMode == GingafMode.ccwsOnly;
+
+  bool get isCcwsClient =>
+      gingafMode == GingafMode.appOnly ||
+      gingafMode == GingafMode.remoteDevice;
+
+  bool get isRemoteMirror => gingafMode == GingafMode.appOnly;
   final Map<String, GingaAppContext> _appContexts = {};
   final Map<String, Map<String, dynamic>> _appSnapshots = {};
   String? _activeAppContextId;
@@ -51,6 +57,15 @@ class GingaCC {
   final StreamController<void> _remoteDevicesChangedController =
       StreamController<void>.broadcast();
   final List<Map<String, dynamic>> _forwardedMessages = [];
+  final List<Map<String, dynamic>> _deviceToHostEvents = [];
+  final Map<String, List<Map<String, dynamic>>> _hostToDeviceEventsByHandle =
+      {};
+  int _deviceEventSeq = 0;
+  int _hostEventSeq = 0;
+  int _lastPrimaryDeviceEventSeq = 0;
+  Timer? _mirrorSyncTimer;
+  bool _isPullingMirrorEvents = false;
+  Future<void> _mirrorSendChain = Future<void>.value();
   int _nextRemoteDeviceIndex = 1;
 
   Users get users => config.users;
@@ -86,7 +101,7 @@ class GingaCC {
   ) {
     _activeAppContextId = appContextId;
     _appSnapshots[appContextId] = Map<String, dynamic>.from(snapshot);
-    if (mode == GingaCCMode.mirror) {
+    if (isRemoteMirror) {
       unawaited(pushPrimaryAppContextSnapshot(appContextId));
     }
   }
@@ -131,7 +146,49 @@ class GingaCC {
       'appSnapshots': _appSnapshots.map(
         (k, v) => MapEntry(k, Map<String, dynamic>.from(v)),
       ),
+      'deviceEventSeq': _deviceEventSeq,
     };
+  }
+
+  void _reconcileRemoteDevicesFromList(
+    List<dynamic> rawDevices, {
+    bool removeMissing = false,
+  }) {
+    final seenHandles = <String>{};
+    for (final item in rawDevices.whereType<Map>()) {
+      final handle = item['handle']?.toString();
+      final deviceClass = item['deviceClass']?.toString() ?? '';
+      if (deviceClass.isEmpty) continue;
+      if (handle != null && handle.isNotEmpty) {
+        seenHandles.add(handle);
+        if (_remoteDevices.containsKey(handle)) continue;
+      }
+      final supportedTypes = (item['supportedTypes'] is List)
+          ? (item['supportedTypes'] as List).map((e) => e.toString()).toList()
+          : <String>['text/html'];
+      final rawPort = item['wsPort'];
+      final wsPort = rawPort is int
+          ? rawPort
+          : (rawPort != null ? int.tryParse(rawPort.toString()) : null);
+      registerRemoteDevice(
+        deviceClass: deviceClass,
+        supportedTypes: supportedTypes,
+        screenSize: item['screenSize']?.toString() ?? '1280, 720',
+        screenGraphicSize:
+            item['screenGraphicSize']?.toString() ?? '1280, 720',
+        handle: handle,
+        wsPort: wsPort,
+        wsUrl: item['url']?.toString(),
+      );
+    }
+    if (removeMissing) {
+      final toRemove = _remoteDevices.keys
+          .where((h) => !seenHandles.contains(h))
+          .toList();
+      for (final h in toRemove) {
+        unregisterRemoteDevice(h);
+      }
+    }
   }
 
   void restoreFromSnapshotJson(Map<String, dynamic> json) {
@@ -152,22 +209,10 @@ class GingaCC {
     }
     final rawDevices = json['remoteDevices'];
     if (rawDevices is List) {
-      for (final item in rawDevices.whereType<Map>()) {
-        final handle = item['handle']?.toString();
-        final deviceClass = item['deviceClass']?.toString() ?? '';
-        if (deviceClass.isEmpty) continue;
-        if (handle != null && _remoteDevices.containsKey(handle)) continue;
-        final supportedTypes = (item['supportedTypes'] is List)
-            ? (item['supportedTypes'] as List).map((e) => e.toString()).toList()
-            : <String>['text/html'];
-        registerRemoteDevice(
-          deviceClass: deviceClass,
-          supportedTypes: supportedTypes,
-          screenSize: item['screenSize']?.toString() ?? '1280, 720',
-          screenGraphicSize:
-              item['screenGraphicSize']?.toString() ?? '1280, 720',
-        );
-      }
+      _reconcileRemoteDevicesFromList(
+        rawDevices,
+        removeMissing: isRemoteMirror,
+      );
     }
     final rawSnaps = json['appSnapshots'];
     if (rawSnaps is Map) {
@@ -185,8 +230,34 @@ class GingaCC {
     }
   }
 
+  Future<SsdpDiscoveryResult?> discoverCcws({
+    int? ssdpPort,
+    Duration timeout = const Duration(seconds: 2),
+    bool allowFallback = false,
+  }) async {
+    final effectiveSsdpPort = ssdpPort ?? config.ssdpPort ?? ssdpDefaultPort;
+    SsdpDiscoveryResult? result;
+    if (discoveryUrl != null && discoveryUrl!.isNotEmpty) {
+      result = await SsdpClient.discoverViaHttp(
+        discoveryUrl!,
+        ssdpPort: effectiveSsdpPort,
+        timeout: timeout,
+      );
+    } else if (!_isWeb) {
+      result = await SsdpClient.discoverWithTiming(
+        port: effectiveSsdpPort,
+        timeout: timeout,
+        allowFallback: allowFallback,
+      );
+    }
+    if (result != null && result.ccwsUrl != null && result.ccwsUrl!.isNotEmpty) {
+      ccwsUrl = result.ccwsUrl!;
+    }
+    return result;
+  }
+
   Future<bool> pullPrimaryState([String? baseUrl]) async {
-    final base = (baseUrl ?? primaryCcwsUrl).replaceAll(RegExp(r'/+$'), '');
+    final base = (baseUrl ?? ccwsUrl).replaceAll(RegExp(r'/+$'), '');
     try {
       final response = await http.get(Uri.parse('$base/tv3/gingacc'));
       if (response.statusCode == 200 && response.body.isNotEmpty) {
@@ -201,7 +272,7 @@ class GingaCC {
   }
 
   Future<bool> pushPrimaryState([String? baseUrl]) async {
-    final base = (baseUrl ?? primaryCcwsUrl).replaceAll(RegExp(r'/+$'), '');
+    final base = (baseUrl ?? ccwsUrl).replaceAll(RegExp(r'/+$'), '');
     try {
       final response = await http.put(
         Uri.parse('$base/tv3/gingacc'),
@@ -219,7 +290,7 @@ class GingaCC {
   ]) async {
     final snap = _appSnapshots[appContextId];
     if (snap == null) return false;
-    final base = (baseUrl ?? primaryCcwsUrl).replaceAll(RegExp(r'/+$'), '');
+    final base = (baseUrl ?? ccwsUrl).replaceAll(RegExp(r'/+$'), '');
     try {
       final response = await http.put(
         Uri.parse(
@@ -233,43 +304,195 @@ class GingaCC {
     return false;
   }
 
+  Map<String, dynamic> getDeviceEventsSnapshot({int sinceSeq = 0}) {
+    return {
+      'seq': _deviceEventSeq,
+      'remoteDevices': _remoteDevices.values
+          .map((d) => Map<String, dynamic>.from(d))
+          .toList(),
+      'events': _deviceToHostEvents
+          .where((e) => (e['seq'] as int) > sinceSeq)
+          .toList(),
+    };
+  }
+
+  Map<String, dynamic> getHostEventsForDevice(
+    String handle, {
+    int sinceSeq = 0,
+  }) {
+    final list = _hostToDeviceEventsByHandle[handle] ?? const [];
+    return {
+      'seq': _hostEventSeq,
+      'handle': handle,
+      'events': list.where((e) => (e['seq'] as int) > sinceSeq).toList(),
+    };
+  }
+
+  Future<bool> _postHostMessageToPrimary(
+    String handle,
+    Map<String, dynamic> message, [
+    String? baseUrl,
+  ]) async {
+    final base = (baseUrl ?? ccwsUrl).replaceAll(RegExp(r'/+$'), '');
+    try {
+      final response = await http.post(
+        Uri.parse(
+          '$base/tv3/gingacc/remote-device/${Uri.encodeComponent(handle)}/send',
+        ),
+        headers: const {'content-type': 'application/json'},
+        body: jsonEncode(message),
+      );
+      return response.statusCode == 200;
+    } catch (_) {}
+    return false;
+  }
+
+  Future<void> flushMirrorQueue() => _mirrorSendChain;
+
+  Future<bool> pullPrimaryEvents([String? baseUrl]) async {
+    if (_isPullingMirrorEvents) return false;
+    _isPullingMirrorEvents = true;
+    final base = (baseUrl ?? ccwsUrl).replaceAll(RegExp(r'/+$'), '');
+    try {
+      final response = await http.get(
+        Uri.parse(
+          '$base/tv3/gingacc/events?sinceSeq=$_lastPrimaryDeviceEventSeq',
+        ),
+      );
+      if (response.statusCode == 200 && response.body.isNotEmpty) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map) {
+          final rawDevices = decoded['remoteDevices'];
+          if (rawDevices is List) {
+            _reconcileRemoteDevicesFromList(rawDevices, removeMissing: true);
+          }
+          final rawEvents = decoded['events'];
+          if (rawEvents is List) {
+            for (final evt in rawEvents.whereType<Map>()) {
+              final seq = evt['seq'];
+              final seqInt = seq is int
+                  ? seq
+                  : (seq != null ? int.tryParse(seq.toString()) ?? 0 : 0);
+              final handle = evt['handle']?.toString();
+              final msg = evt['message'];
+              if (seqInt > _lastPrimaryDeviceEventSeq) {
+                _lastPrimaryDeviceEventSeq = seqInt;
+              }
+              if (handle != null && msg is Map) {
+                _remoteChannels[handle]
+                    ?.sendToHost(Map<String, dynamic>.from(msg));
+              }
+            }
+          }
+          final topSeq = decoded['seq'];
+          final topSeqInt = topSeq is int
+              ? topSeq
+              : (topSeq != null ? int.tryParse(topSeq.toString()) ?? 0 : 0);
+          if (topSeqInt > _lastPrimaryDeviceEventSeq) {
+            _lastPrimaryDeviceEventSeq = topSeqInt;
+          }
+          return true;
+        }
+      }
+    } catch (_) {
+    } finally {
+      _isPullingMirrorEvents = false;
+    }
+    return false;
+  }
+
+  void startMirrorSync({
+    Duration interval = const Duration(milliseconds: 40),
+  }) {
+    if (!isRemoteMirror) return;
+    _mirrorSyncTimer?.cancel();
+    unawaited(pullPrimaryEvents());
+    _mirrorSyncTimer = Timer.periodic(interval, (_) {
+      unawaited(pullPrimaryEvents());
+    });
+  }
+
+  void stopMirrorSync() {
+    _mirrorSyncTimer?.cancel();
+    _mirrorSyncTimer = null;
+  }
+
   Map<String, dynamic> registerRemoteDevice({
     required String deviceClass,
     required List<String> supportedTypes,
     String screenSize = '1280, 720',
     String screenGraphicSize = '1280, 720',
+    String? handle,
+    int? wsPort,
+    String? wsUrl,
   }) {
     final portIdx = _nextRemoteDeviceIndex++;
-    var classIdx = 1;
-    while (_remoteDevices.containsKey('rd-$deviceClass-$classIdx')) {
-      classIdx++;
+    String effectiveHandle = handle ?? '';
+    if (effectiveHandle.isEmpty) {
+      var classIdx = 1;
+      while (_remoteDevices.containsKey('rd-$deviceClass-$classIdx')) {
+        classIdx++;
+      }
+      effectiveHandle = 'rd-$deviceClass-$classIdx';
     }
-    final handle = 'rd-$deviceClass-$classIdx';
-    final wsPort = 45000 + ((portIdx - 1) % 200);
-    final wsUrl = 'ws://localhost:$wsPort';
+    final effectiveWsPort = wsPort ?? (45000 + ((portIdx - 1) % 200));
+    final effectiveWsUrl = wsUrl ?? 'ws://localhost:$effectiveWsPort';
     final channel = RemoteDeviceChannel(
       deviceClass: deviceClass,
-      deviceId: handle,
-      wsPort: wsPort,
-      wsUrl: wsUrl,
+      deviceId: effectiveHandle,
+      wsPort: effectiveWsPort,
+      wsUrl: effectiveWsUrl,
       supportedTypes: List<String>.from(supportedTypes),
       screenSize: screenSize,
       screenGraphicSize: screenGraphicSize,
     );
     final device = {
-      'handle': handle,
+      'handle': effectiveHandle,
       'deviceClass': deviceClass,
       'supportedTypes': List<String>.from(supportedTypes),
-      'url': wsUrl,
-      'wsPort': wsPort,
+      'url': effectiveWsUrl,
+      'wsPort': effectiveWsPort,
       'screenSize': screenSize,
       'screenGraphicSize': screenGraphicSize,
     };
-    _remoteDevices[handle] = device;
-    _remoteChannels[handle] = channel;
+    _remoteDevices[effectiveHandle] = device;
+    _remoteChannels[effectiveHandle] = channel;
+    if (isCcwsHost) {
+      channel.addHostObserver((msg) {
+        final list = _hostToDeviceEventsByHandle.putIfAbsent(
+          effectiveHandle,
+          () => <Map<String, dynamic>>[],
+        );
+        list.add({
+          'seq': ++_hostEventSeq,
+          'message': Map<String, dynamic>.from(msg),
+        });
+        if (list.length > 500) {
+          list.removeAt(0);
+        }
+      });
+      channel.onDeviceMessage.listen((msg) {
+        _deviceToHostEvents.add({
+          'seq': ++_deviceEventSeq,
+          'handle': effectiveHandle,
+          'message': Map<String, dynamic>.from(msg),
+        });
+        if (_deviceToHostEvents.length > 500) {
+          _deviceToHostEvents.removeAt(0);
+        }
+      });
+    } else if (isRemoteMirror) {
+      channel.addHostObserver((msg) {
+        final copy = Map<String, dynamic>.from(msg);
+        _mirrorSendChain = _mirrorSendChain.then(
+          (_) => _postHostMessageToPrimary(effectiveHandle, copy),
+        );
+      });
+    }
     channel.onClose.listen((_) {
-      if (_remoteDevices.remove(handle) != null) {
-        _remoteChannels.remove(handle);
+      _hostToDeviceEventsByHandle.remove(effectiveHandle);
+      if (_remoteDevices.remove(effectiveHandle) != null) {
+        _remoteChannels.remove(effectiveHandle);
         if (!_remoteDevicesChangedController.isClosed) {
           _remoteDevicesChangedController.add(null);
         }
@@ -344,10 +567,13 @@ class GingaCC {
   }
 
   void clearRemoteDevices() {
+    stopMirrorSync();
     final channels = List<RemoteDeviceChannel>.from(_remoteChannels.values);
     _remoteDevices.clear();
     _remoteChannels.clear();
     _forwardedMessages.clear();
+    _deviceToHostEvents.clear();
+    _hostToDeviceEventsByHandle.clear();
     _nextRemoteDeviceIndex = 1;
     for (final ch in channels) {
       if (!ch.isClosed) {
@@ -361,7 +587,7 @@ class GingaCC {
 
   void setSystemVariable(String name, String value, {String? userId}) {
     config.setVariable(name, value, userId: userId);
-    if (mode == GingaCCMode.mirror) {
+    if (isRemoteMirror) {
       unawaited(pushPrimaryState());
     }
   }
@@ -383,7 +609,7 @@ class GingaCC {
     for (final entry in changes.entries) {
       config.setVariable(entry.key, entry.value, userId: 'currentUser');
     }
-    if (mode == GingaCCMode.mirror) {
+    if (isRemoteMirror) {
       unawaited(pushPrimaryState());
     }
   }
@@ -450,9 +676,15 @@ class GingaCC {
 
   GingaCC({
     GingaConfig? config,
-    this.mode = GingaCCMode.primary,
-    this.primaryCcwsUrl = 'http://localhost:$ccwsDefaultPort',
-  }) : config = config ?? GingaConfig();
+    GingafMode? gingafMode,
+    String? ccwsUrl,
+    String? discoveryUrl,
+  })  : config = config ?? GingaConfig(),
+        gingafMode = gingafMode ?? config?.mode ?? GingafMode.appWithCcws,
+        ccwsUrl = ccwsUrl ??
+            config?.ccwsUrl ??
+            'http://localhost:$ccwsDefaultPort',
+        discoveryUrl = discoveryUrl ?? config?.discoveryUrl;
 
   FutureOr<GingaConfig> loadConfig([
     dynamic configOrSrc,
@@ -666,10 +898,12 @@ class GingaCC {
       cliLayer,
     ]);
 
-    if (!merged.containsKey('remoteDevices') && merged['app'] is String) {
-      final fromSrc = extractRemoteDevicesFromSrc(merged['app'] as String);
+    if (!merged.containsKey('remoteDevicesEmbedded') &&
+        merged['app'] is String) {
+      final fromSrc =
+          extractRemoteDevicesEmbeddedFromSrc(merged['app'] as String);
       if (fromSrc.isNotEmpty) {
-        merged['remoteDevices'] = fromSrc;
+        merged['remoteDevicesEmbedded'] = fromSrc;
       }
     }
 

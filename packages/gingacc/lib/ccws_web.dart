@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:js_interop';
 
+import 'package:http/http.dart' as http;
 import 'package:json5/json5.dart';
 import 'package:logging/logging.dart';
 import 'package:shelf/shelf.dart';
@@ -22,6 +23,10 @@ class CCWS {
   int? get ssdpPort => null;
   SsdpServer? get ssdpServer => null;
   bool get isRunning => _running;
+
+  void addObserver(CcwsEventObserver observer) {}
+
+  void removeObserver(CcwsEventObserver observer) {}
 
   CCWS({
     int port = ccwsDefaultPort,
@@ -158,7 +163,7 @@ class CCWS {
     }
   }
 
-  Future<void> start({int? ssdpPort, bool? enableSsdp}) async {
+  Future<void> start({int? port, int? ssdpPort, bool? enableSsdp}) async {
     if (_running) return;
     _running = true;
     _logger.info('Starting Web CCWS');
@@ -203,19 +208,60 @@ class CCWS {
         final method = (mapData['method'] as String?) ?? 'GET';
         final reqBody = mapData['body']?.toString() ?? '';
 
-        final request = Request(
-          method,
-          Uri.parse(url),
-          body: reqBody.isNotEmpty ? reqBody : null,
-        );
-        final response = await handler(request);
-        final body = await response.readAsString();
+        int? statusCode;
+        String? body;
+        if (gingacc.isRemoteMirror) {
+          try {
+            final parsed = Uri.parse(url);
+            final primaryBase =
+                gingacc.ccwsUrl.replaceAll(RegExp(r'/+$'), '');
+            final targetUri = Uri.parse(
+              '$primaryBase${parsed.path}${parsed.hasQuery ? "?${parsed.query}" : ""}',
+            );
+            http.Response res;
+            switch (method.toUpperCase()) {
+              case 'POST':
+                res = await http.post(
+                  targetUri,
+                  headers: const {'content-type': 'application/json'},
+                  body: reqBody,
+                );
+                break;
+              case 'PUT':
+                res = await http.put(
+                  targetUri,
+                  headers: const {'content-type': 'application/json'},
+                  body: reqBody,
+                );
+                break;
+              case 'DELETE':
+                res = await http.delete(targetUri);
+                break;
+              default:
+                res = await http.get(targetUri);
+                break;
+            }
+            statusCode = res.statusCode;
+            body = res.body;
+          } catch (_) {}
+        }
+
+        if (statusCode == null || body == null) {
+          final request = Request(
+            method,
+            Uri.parse(url),
+            body: reqBody.isNotEmpty ? reqBody : null,
+          );
+          final response = await handler(request);
+          statusCode = response.statusCode;
+          body = await response.readAsString();
+        }
 
         source?.postMessage(
           jsonEncode({
             'type': 'CCWS_RESPONSE',
             'id': mapData['id'],
-            'status': response.statusCode,
+            'status': statusCode,
             'body': body,
           }).toJS,
           '*'.toJS,

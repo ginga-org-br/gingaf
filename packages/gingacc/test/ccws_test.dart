@@ -182,14 +182,14 @@ void main() {
     });
 
     test(
-        'GingaCCMode.mirror syncs state and app snapshots with GingaCCMode.primary',
+        'GingafMode.appOnly syncs state and app snapshots with GingafMode.ccwsOnly',
         () async {
-      final primaryCc = GingaCC(mode: GingaCCMode.primary);
-      await primaryCc.ccws.start();
+      final primaryCc = GingaCC(gingafMode: GingafMode.ccwsOnly);
+      await primaryCc.ccws.start(enableSsdp: false);
       try {
         final mirrorCc = GingaCC(
-          mode: GingaCCMode.mirror,
-          primaryCcwsUrl: 'http://localhost:${primaryCc.ccws.port}',
+          gingafMode: GingafMode.appOnly,
+          ccwsUrl: 'http://localhost:${primaryCc.ccws.port}',
         );
 
         mirrorCc.users.registerUser(
@@ -217,8 +217,8 @@ void main() {
         );
 
         final freshMirror = GingaCC(
-          mode: GingaCCMode.mirror,
-          primaryCcwsUrl: 'http://localhost:${primaryCc.ccws.port}',
+          gingafMode: GingafMode.appOnly,
+          ccwsUrl: 'http://localhost:${primaryCc.ccws.port}',
         );
         expect(await freshMirror.pullPrimaryState(), isTrue);
         expect(freshMirror.users.currentUserId, 'u_mirror');
@@ -228,6 +228,38 @@ void main() {
         );
       } finally {
         await primaryCc.ccws.stop();
+      }
+    });
+
+    test(
+        'DiscoveryServer (discoveryOnly) executes real UDP SSDP M-SEARCH and GET /manifest against ccwsOnly',
+        () async {
+      final udpProbe = await RawDatagramSocket.bind(
+        InternetAddress.anyIPv4,
+        0,
+        reuseAddress: true,
+        reusePort: !Platform.isWindows,
+      );
+      final testSsdpPort = udpProbe.port;
+      udpProbe.close();
+
+      final ccwsOnly = GingaCC(gingafMode: GingafMode.ccwsOnly);
+      await ccwsOnly.ccws.start(port: 0, ssdpPort: testSsdpPort, enableSsdp: true);
+      final discovery = DiscoveryServer(port: 0, ssdpPort: testSsdpPort);
+      await discovery.start();
+      try {
+        final res = await SsdpClient.discoverViaHttp(
+          'http://127.0.0.1:${discovery.port}',
+        );
+        expect(res, isNotNull);
+        expect(res!.usedFallback, isFalse);
+        expect(res.receivers, isNotEmpty);
+        expect(res.ccwsUrl, 'http://127.0.0.1:${ccwsOnly.ccws.port}');
+        expect(res.mSearchMs, greaterThanOrEqualTo(0.0));
+        expect(res.manifestMs, greaterThanOrEqualTo(0.0));
+      } finally {
+        await discovery.stop();
+        await ccwsOnly.ccws.stop();
       }
     });
   });

@@ -275,7 +275,22 @@ Future<String?> _fetchHttp(Uri uri) async {
     if (response.statusCode == 200) {
       return response.body;
     }
-  } catch (_) {}
+  } catch (_) {
+    if (!_isWeb && uri.host.endsWith('.localhost')) {
+      try {
+        final fallbackUri = uri.replace(host: '127.0.0.1');
+        final hostHeader =
+            uri.hasPort ? '${uri.host}:${uri.port}' : uri.host;
+        final response = await http.get(
+          fallbackUri,
+          headers: {'Host': hostHeader},
+        );
+        if (response.statusCode == 200) {
+          return response.body;
+        }
+      } catch (_) {}
+    }
+  }
   return null;
 }
 
@@ -285,7 +300,22 @@ Future<Uint8List?> _fetchHttpBytes(Uri uri) async {
     if (response.statusCode == 200) {
       return response.bodyBytes;
     }
-  } catch (_) {}
+  } catch (_) {
+    if (!_isWeb && uri.host.endsWith('.localhost')) {
+      try {
+        final fallbackUri = uri.replace(host: '127.0.0.1');
+        final hostHeader =
+            uri.hasPort ? '${uri.host}:${uri.port}' : uri.host;
+        final response = await http.get(
+          fallbackUri,
+          headers: {'Host': hostHeader},
+        );
+        if (response.statusCode == 200) {
+          return response.bodyBytes;
+        }
+      } catch (_) {}
+    }
+  }
   return null;
 }
 

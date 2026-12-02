@@ -21,6 +21,9 @@ class CCWSRouter {
     Future<void> Function(Map<String, dynamic> device)?
         onRemoteDeviceRegistered,
     Future<void> Function(String handle)? onRemoteDeviceUnregistered,
+    Future<void> Function(Map<String, dynamic> snapshot)? onContextUpdated,
+    Future<void> Function(String appId, Map<String, dynamic> snapshot)?
+        onAppContextSaved,
   }) {
     final router = Router();
     final service = currentService ?? defaultCurrentService;
@@ -29,6 +32,9 @@ class CCWSRouter {
     const jsonHeaders = {
       'content-type': 'application/json',
       'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+      'Access-Control-Allow-Headers':
+          'Content-Type, Authorization, Accept, Accept-Version',
       'Access-Control-Allow-Private-Network': 'true',
     };
 
@@ -200,8 +206,12 @@ class CCWSRouter {
           cc.restoreFromSnapshotJson(Map<String, dynamic>.from(decoded));
         }
       }
+      final snap = cc.toSnapshotJson();
+      if (onContextUpdated != null) {
+        await onContextUpdated(snap);
+      }
       return Response.ok(
-        jsonEncode(cc.toSnapshotJson()),
+        jsonEncode(snap),
         headers: jsonHeaders,
       );
     });
@@ -230,7 +240,88 @@ class CCWSRouter {
           ? Map<String, dynamic>.from(jsonDecode(raw) as Map)
           : <String, dynamic>{};
       cc.saveAppContextSnapshot(appId, decoded);
+      if (onAppContextSaved != null) {
+        await onAppContextSaved(appId, decoded);
+      }
       return Response.ok(jsonEncode(decoded), headers: jsonHeaders);
+    });
+
+    router.get('/tv3/gingacc/events', (Request request) {
+      final sinceRaw = request.url.queryParameters['sinceSeq'];
+      final sinceSeq = sinceRaw != null ? (int.tryParse(sinceRaw) ?? 0) : 0;
+      return Response.ok(
+        jsonEncode(cc.getDeviceEventsSnapshot(sinceSeq: sinceSeq)),
+        headers: jsonHeaders,
+      );
+    });
+
+    router.post('/tv3/gingacc/remote-device/<handle>/send',
+        (Request request, String handle) async {
+      final channel = cc.getRemoteDeviceChannel(handle);
+      if (channel == null || channel.isClosed) {
+        return Response(
+          404,
+          body: jsonEncode({
+            'error': 101,
+            'description': 'handle $handle does not exist',
+          }),
+          headers: jsonHeaders,
+        );
+      }
+      final raw = await request.readAsString();
+      final payload = raw.isNotEmpty
+          ? Map<String, dynamic>.from(jsonDecode(raw) as Map)
+          : <String, dynamic>{};
+      channel.sendToDevice(payload);
+      return Response.ok(
+        jsonEncode({'status': 'sent', 'handle': handle}),
+        headers: jsonHeaders,
+      );
+    });
+
+    router.get('/tv3/gingacc/remote-device/<handle>/poll',
+        (Request request, String handle) {
+      final channel = cc.getRemoteDeviceChannel(handle);
+      if (channel == null || channel.isClosed) {
+        return Response(
+          404,
+          body: jsonEncode({
+            'error': 101,
+            'description': 'handle $handle does not exist',
+          }),
+          headers: jsonHeaders,
+        );
+      }
+      final sinceRaw = request.url.queryParameters['sinceSeq'];
+      final sinceSeq = sinceRaw != null ? (int.tryParse(sinceRaw) ?? 0) : 0;
+      return Response.ok(
+        jsonEncode(cc.getHostEventsForDevice(handle, sinceSeq: sinceSeq)),
+        headers: jsonHeaders,
+      );
+    });
+
+    router.post('/tv3/gingacc/remote-device/<handle>/transition',
+        (Request request, String handle) async {
+      final channel = cc.getRemoteDeviceChannel(handle);
+      if (channel == null || channel.isClosed) {
+        return Response(
+          404,
+          body: jsonEncode({
+            'error': 101,
+            'description': 'handle $handle does not exist',
+          }),
+          headers: jsonHeaders,
+        );
+      }
+      final raw = await request.readAsString();
+      final payload = raw.isNotEmpty
+          ? Map<String, dynamic>.from(jsonDecode(raw) as Map)
+          : <String, dynamic>{};
+      channel.sendToHost(payload);
+      return Response.ok(
+        jsonEncode({'status': 'received', 'handle': handle}),
+        headers: jsonHeaders,
+      );
     });
 
     try {
@@ -243,6 +334,11 @@ class CCWSRouter {
       }
     } catch (_) {}
 
-    return router.call;
+    return (Request request) async {
+      if (request.method.toUpperCase() == 'OPTIONS') {
+        return Response.ok('', headers: jsonHeaders);
+      }
+      return await router.call(request);
+    };
   }
 }

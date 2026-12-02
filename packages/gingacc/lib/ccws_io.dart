@@ -20,6 +20,7 @@ class CCWS {
   HttpServer? _server;
   SsdpServer? _ssdpServer;
   final Map<String, HttpServer> _remoteWsServers = {};
+  final Set<CcwsEventObserver> _observers = {};
   bool _running = false;
   int get port => _server?.port ?? _port;
   int? get ssdpPort => _ssdpServer?.boundPort;
@@ -43,6 +44,29 @@ class CCWS {
         _defaultEnableSsdp = enableSsdp,
         gingacc = gingacc ?? GingaCC();
 
+  void addObserver(CcwsEventObserver observer) {
+    _observers.add(observer);
+  }
+
+  void removeObserver(CcwsEventObserver observer) {
+    _observers.remove(observer);
+  }
+
+  Future<void> _onContextUpdated(Map<String, dynamic> snapshot) async {
+    for (final observer in List<CcwsEventObserver>.from(_observers)) {
+      observer.onContextUpdated(snapshot);
+    }
+  }
+
+  Future<void> _onAppContextSaved(
+    String appId,
+    Map<String, dynamic> snapshot,
+  ) async {
+    for (final observer in List<CcwsEventObserver>.from(_observers)) {
+      observer.onAppContextSaved(appId, snapshot);
+    }
+  }
+
   Future<void> _openRemoteDeviceWsServer(Map<String, dynamic> device) async {
     if (!_running) return;
     final handle = device['handle']?.toString();
@@ -52,11 +76,14 @@ class CCWS {
     if (channel == null) return;
 
     HttpServer? wsServer;
+    final wsBindAddr = gingacc.gingafMode == GingafMode.ccwsOnly
+        ? InternetAddress.anyIPv4
+        : InternetAddress.loopbackIPv4;
     for (int offset = 0; offset < 200; offset++) {
       final candidatePort = 45000 + ((wsPort - 45000 + offset) % 200);
       try {
         wsServer = await HttpServer.bind(
-          InternetAddress.loopbackIPv4,
+          wsBindAddr,
           candidatePort,
         );
         wsServer.idleTimeout = null;
@@ -70,6 +97,9 @@ class CCWS {
     if (wsServer == null) return;
 
     _remoteWsServers[handle] = wsServer;
+    for (final observer in List<CcwsEventObserver>.from(_observers)) {
+      observer.onRemoteDeviceRegistered(device, channel);
+    }
     channel.onClose.listen((_) {
       unawaited(_closeRemoteDeviceWsServer(handle));
     });
@@ -110,6 +140,9 @@ class CCWS {
   }
 
   Future<void> _closeRemoteDeviceWsServer(String handle) async {
+    for (final observer in List<CcwsEventObserver>.from(_observers)) {
+      observer.onRemoteDeviceUnregistered(handle);
+    }
     final wsServer = _remoteWsServers.remove(handle);
     if (wsServer != null) {
       await wsServer.close(force: true);
@@ -135,10 +168,13 @@ class CCWS {
           gingacc: gingacc,
           onRemoteDeviceRegistered: _openRemoteDeviceWsServer,
           onRemoteDeviceUnregistered: _closeRemoteDeviceWsServer,
+          onContextUpdated: _onContextUpdated,
+          onAppContextSaved: _onAppContextSaved,
         ),
       );
 
   Future<void> _startSsdp({int? ssdpPort, bool? enableSsdp}) async {
+    if (!gingacc.isCcwsHost) return;
     final shouldStart = enableSsdp ?? _defaultEnableSsdp;
     if (!shouldStart) return;
     final targetPort = ssdpPort ?? _defaultSsdpPort;
@@ -149,15 +185,17 @@ class CCWS {
     await _ssdpServer!.start();
   }
 
-  Future<void> start({int? ssdpPort, bool? enableSsdp}) async {
+  Future<void> start({int? port, int? ssdpPort, bool? enableSsdp}) async {
     if (_running) return;
-    int currentPort = _port;
+    int currentPort = port ?? _port;
     const maxAttempts = 10000;
+    final bindAddress = gingacc.gingafMode == GingafMode.ccwsOnly
+        ? InternetAddress.anyIPv4
+        : InternetAddress.loopbackIPv4;
 
     for (int i = 0; i < maxAttempts; i++) {
       try {
-        _server =
-            await io.serve(handler, InternetAddress.loopbackIPv4, currentPort);
+        _server = await io.serve(handler, bindAddress, currentPort);
         _server!.idleTimeout = null;
         _logger.info(
             'Server running on http://${_server!.address.address}:${_server!.port}');
@@ -178,7 +216,7 @@ class CCWS {
     }
 
     try {
-      _server = await io.serve(handler, InternetAddress.loopbackIPv4, 0);
+      _server = await io.serve(handler, bindAddress, 0);
       _server!.idleTimeout = null;
       _logger.info(
           'Server running on dynamic port http://${_server!.address.address}:${_server!.port}');
