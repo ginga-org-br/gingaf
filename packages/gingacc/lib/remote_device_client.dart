@@ -1,13 +1,19 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:http/http.dart' as http;
 import 'package:logging/logging.dart';
 
 import 'gingacc.dart';
+import 'remote_ws.dart';
 
 final _logger = Logger('remote-device-client');
+
+const List<String> defaultRemoteDeviceSupportedTypes = [
+  'application/x-ginga-ncl',
+  'text/html',
+  'application/x-ncl360',
+];
 
 class RemoteDeviceChannel {
   final String deviceClass;
@@ -18,6 +24,7 @@ class RemoteDeviceChannel {
   final String screenSize;
   final String screenGraphicSize;
   final List<Map<String, dynamic>> _pendingHostMessages = [];
+  final List<void Function(Map<String, dynamic>)> _hostObservers = [];
   bool _hasHostListener = false;
   late final StreamController<Map<String, dynamic>> _hostToDeviceController =
       StreamController<Map<String, dynamic>>.broadcast(
@@ -67,11 +74,19 @@ class RemoteDeviceChannel {
     if (supportedTypes.isEmpty || mimeType == null || mimeType.isEmpty) {
       return true;
     }
-    return supportedTypes.contains(mimeType);
+    final normalized = mimeType.trim().toLowerCase();
+    return supportedTypes.any((t) => t.trim().toLowerCase() == normalized);
+  }
+
+  void addHostObserver(void Function(Map<String, dynamic>) observer) {
+    _hostObservers.add(observer);
   }
 
   void sendToDevice(Map<String, dynamic> message) {
     if (_isClosed) return;
+    for (final observer in _hostObservers) {
+      observer(message);
+    }
     if (_hasHostListener && _hostToDeviceController.hasListener) {
       _hostToDeviceController.add(message);
     } else {
@@ -115,7 +130,9 @@ class RemoteDeviceClient {
   final bool useSsdpDiscovery;
   final int ssdpPort;
   final Duration ssdpTimeout;
+  final String? discoveryUrl;
   final bool useRealWebSocket;
+  final String? _explicitBaseUrl;
   final String baseUrl;
   final http.Client? _httpClient;
   final http.Client _client;
@@ -129,9 +146,13 @@ class RemoteDeviceClient {
   String? _handle;
   String? _wsUrl;
   RemoteDeviceChannel? _channel;
-  WebSocket? _webSocket;
+  RemoteWsConnection? _webSocket;
   StreamSubscription<Map<String, dynamic>>? _channelSub;
   StreamSubscription<dynamic>? _wsSub;
+  double? _mSearchMs;
+  double? _manifestMs;
+  double? _registerMs;
+  double? _wsConnectMs;
 
   final StreamController<Map<String, dynamic>> _nodeMetadataController =
       StreamController<Map<String, dynamic>>.broadcast();
@@ -143,28 +164,23 @@ class RemoteDeviceClient {
   RemoteDeviceClient({
     GingaCC? gingacc,
     this.deviceClass = 'ncl-360-vr',
-    this.supportedTypes = const [
-      'application/x-ncl360',
-      'text/html',
-      'application/x-ginga-NCL',
-      'application/x-vlibras-gloss',
-      'application/ttml+xml',
-      'text/srt',
-      'video/mp4',
-      'audio/mpeg',
-      'text/plain',
-    ],
+    this.supportedTypes = defaultRemoteDeviceSupportedTypes,
     this.screenSize = '1280, 720',
     this.screenGraphicSize = '1280, 720',
     this.useSsdpDiscovery = false,
     this.ssdpPort = ssdpDefaultPort,
     this.ssdpTimeout = const Duration(seconds: 2),
+    String? discoveryUrl,
     this.useRealWebSocket = false,
     String? baseUrl,
     http.Client? client,
     http.Client? httpClient,
     String? accessToken,
   })  : gingacc = gingacc ?? GingaCC(),
+        discoveryUrl = discoveryUrl ?? gingacc?.discoveryUrl,
+        _explicitBaseUrl = (baseUrl != null && baseUrl.trim().isNotEmpty)
+            ? baseUrl.trim().replaceAll(RegExp(r'/+$'), '')
+            : null,
         baseUrl = (baseUrl ?? 'http://127.0.0.1:44642')
             .replaceAll(RegExp(r'/+$'), ''),
         _httpClient = httpClient ?? client,
@@ -175,8 +191,20 @@ class RemoteDeviceClient {
   SsdpDiscoveredReceiver? get discoveredReceiver => _discoveredReceiver;
   String? get handle => _handle;
   String? get wsUrl => _wsUrl;
+  String? get resolvedBaseUrl => _resolvedBaseUrl;
   String? get accessToken => _accessToken;
   String? get refreshToken => _refreshToken;
+  double? get mSearchMs => _mSearchMs;
+  double? get manifestMs => _manifestMs;
+  double? get registerMs => _registerMs;
+  double? get wsConnectMs => _wsConnectMs;
+
+  Map<String, double?> get connectionMetrics => {
+        'mSearchMs': _mSearchMs,
+        'manifestMs': _manifestMs,
+        'registerMs': _registerMs,
+        'wsConnectMs': _wsConnectMs,
+      };
 
   Stream<Map<String, dynamic>> get onNodeMetadata =>
       _nodeMetadataController.stream;
@@ -215,23 +243,45 @@ class RemoteDeviceClient {
   Future<bool> register() async {
     if (_state == RemoteDeviceState.running && _handle != null) return true;
 
+    _mSearchMs = null;
+    _manifestMs = null;
+    _registerMs = null;
+    _wsConnectMs = null;
+
     try {
       if (useSsdpDiscovery) {
         _setState(RemoteDeviceState.discovering);
-        final receivers = await SsdpClient.discover(
-          port: ssdpPort,
-          timeout: ssdpTimeout,
-          httpClient: _httpClient,
-        );
-        if (receivers.isEmpty) {
+        SsdpDiscoveryResult? discovery;
+        if (discoveryUrl != null && discoveryUrl!.isNotEmpty) {
+          discovery = await SsdpClient.discoverViaHttp(
+            discoveryUrl!,
+            ssdpPort: ssdpPort,
+            timeout: ssdpTimeout,
+            httpClient: _httpClient,
+          );
+        } else {
+          discovery = await SsdpClient.discoverWithTiming(
+            port: ssdpPort,
+            timeout: ssdpTimeout,
+            httpClient: _httpClient,
+          );
+        }
+        if (discovery == null || discovery.receivers.isEmpty) {
           _logger.warning(
             'No TV 3.0 Web Services receiver discovered via SSDP on port $ssdpPort',
           );
           _setState(RemoteDeviceState.failed);
           return false;
         }
-        _discoveredReceiver = receivers.first;
+        _mSearchMs = discovery.mSearchMs;
+        _manifestMs = discovery.manifestMs;
+        _discoveredReceiver = discovery.receivers.first;
         _resolvedBaseUrl = _discoveredReceiver!.httpBaseUrl;
+      } else if (_explicitBaseUrl != null && _explicitBaseUrl!.isNotEmpty) {
+        _resolvedBaseUrl = _explicitBaseUrl;
+      } else if ((_resolvedBaseUrl == null || _resolvedBaseUrl!.isEmpty) &&
+          gingacc.isCcwsClient) {
+        _resolvedBaseUrl = gingacc.ccwsUrl;
       }
 
       _setState(RemoteDeviceState.registering);
@@ -246,6 +296,7 @@ class RemoteDeviceClient {
       int statusCode;
       String resBody;
 
+      final registerSw = Stopwatch()..start();
       if (_resolvedBaseUrl != null && _resolvedBaseUrl!.isNotEmpty) {
         final client = _httpClient ?? http.Client();
         final base = _resolvedBaseUrl!.replaceAll(RegExp(r'/+$'), '');
@@ -269,6 +320,8 @@ class RemoteDeviceClient {
         statusCode = res.statusCode;
         resBody = res.body;
       }
+      registerSw.stop();
+      _registerMs = registerSw.elapsedMicroseconds / 1000.0;
 
       if (statusCode != 200 && statusCode != 201) {
         _setState(RemoteDeviceState.failed);
@@ -291,8 +344,11 @@ class RemoteDeviceClient {
           await deregister();
           return false;
         }
-        _webSocket = await WebSocket.connect(_wsUrl!);
-        _wsSub = _webSocket!.listen(
+        final wsSw = Stopwatch()..start();
+        _webSocket = await RemoteWsConnection.connect(_wsUrl!);
+        wsSw.stop();
+        _wsConnectMs = wsSw.elapsedMicroseconds / 1000.0;
+        _wsSub = _webSocket!.stream.listen(
           (dynamic raw) {
             try {
               final data = raw is String ? jsonDecode(raw) : raw;
@@ -316,6 +372,10 @@ class RemoteDeviceClient {
         _channelSub = _channel!.onHostMessage.listen(_dispatchIncoming);
       }
 
+      _logger.info(
+        'Connected remote device ($deviceClass, handle=$_handle, ws=$_wsUrl) '
+        'metrics=${jsonEncode(connectionMetrics)}',
+      );
       _setState(RemoteDeviceState.running);
       return true;
     } catch (e) {
@@ -345,8 +405,8 @@ class RemoteDeviceClient {
       if (value != null) 'value': value,
       if (user != null) 'user': user,
     };
-    if (_webSocket != null && _webSocket!.readyState == WebSocket.open) {
-      _webSocket!.add(jsonEncode(msg));
+    if (_webSocket != null && _webSocket!.isOpen) {
+      _webSocket!.send(jsonEncode(msg));
     } else if (_channel != null && !_channel!.isClosed) {
       _channel!.sendToHost(msg);
     }
