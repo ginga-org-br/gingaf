@@ -13,6 +13,7 @@ workspace:
   - packages/ginga_appui
   - packages/plugins
   - packages/playground
+  - packages/testbed_mqtt
 
 dependencies:
   flutter:
@@ -26,6 +27,7 @@ dependencies:
   media_kit_libs_windows_video: ^1.0.0
   media_kit_libs_linux: ^1.0.4
   http: ^1.1.0
+  json5: ^0.8.2
   path: ^1.9.0
   web: ^1.0.0
   shelf: ^1.4.1
@@ -36,6 +38,7 @@ dependencies:
   plugins:
   get_it: ^9.3.0
   playground:
+  testbed_mqtt:
 
 dev_dependencies:
   flutter_test:
