@@ -15,13 +15,13 @@ local function draw()
     canvas:attrColor(255, 255, 255, 255)
     canvas:attrFont('default', 20, 'normal', 'bold')
     canvas:drawTextRect(
-        'TV 3.0 Multi-Device Guide: see VR 360 on ncl-360-vr device and streamed Libras glosses on accessibility device',
+        'TV 3.0 Multi-Device Guide: see VR 360 on ncl-360-vr device and streamed Libras glosses on html-accessibility device',
         20, 10, w - 40, 44, 'center', 'center'
     )
     canvas:attrColor(190, 220, 255, 255)
     canvas:attrFont('default', 18, 'normal', 'bold')
     canvas:drawTextRect(
-        string.format('ncl-360-vr.devNumber = %s   |   accessibility.devNumber = %s', tostring(vrDevNumber), tostring(accDevNumber)),
+        string.format('ncl-360-vr.devNumber = %s   |   html-accessibility.devNumber = %s', tostring(vrDevNumber), tostring(accDevNumber)),
         20, 58, w - 40, 44, 'center', 'center'
     )
     canvas:flush()

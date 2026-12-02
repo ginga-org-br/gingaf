@@ -48,7 +48,7 @@
     <port id="p0" component="luaGuide"/>
     <media id="settings" type="application/x-ginga-settings">
       <property name="ncl-360-vr.devNumber"/>
-      <property name="accessibility.devNumber"/>
+      <property name="html-accessibility.devNumber"/>
     </media>
     <media id="bgVideo" src="https://flutter.github.io/assets-for-api-docs/assets/videos/butterfly.mp4" descriptor="dBg"/>
     <media id="luaGuide" src="multidevice_guide.lua" descriptor="dGuide">
@@ -60,7 +60,7 @@
       <area id="hotspot1" label="info1"/>
     </media>
     <media id="vlibrasStream" type="text/html" src="vlibras_companion.html">
-      <property name="device" value="accessibility"/>
+      <property name="device" value="html-accessibility"/>
       <property name="librasGloss" value="BORBOLETA"/>
     </media>
     <media id="infoOverlay" type="application/x-ginga-settings"/>
@@ -83,9 +83,9 @@
     <link xconnector="onBeginOrAttributionSet">
       <bind role="onBegin" component="luaGuide"/>
       <bind role="onEndAttribution" component="settings" interface="ncl-360-vr.devNumber"/>
-      <bind role="onEndAttribution" component="settings" interface="accessibility.devNumber"/>
+      <bind role="onEndAttribution" component="settings" interface="html-accessibility.devNumber"/>
       <bind role="getVr" component="settings" interface="ncl-360-vr.devNumber"/>
-      <bind role="getAcc" component="settings" interface="accessibility.devNumber"/>
+      <bind role="getAcc" component="settings" interface="html-accessibility.devNumber"/>
       <bind role="set" component="luaGuide" interface="vrDevNumber">
         <bindParam name="var" value="$getVr"/>
       </bind>
