@@ -11,6 +11,7 @@ const String ssdpSearchTarget =
     'urn:schemas-sbtvd-org:service:TV3.0WebServices:1';
 const String ssdpMulticastAddress = '239.255.255.250';
 const int ssdpDefaultPort = 1900;
+const int discoveryDefaultPort = 44643;
 
 class SsdpDiscoveredReceiver {
   final String location;
@@ -37,6 +38,80 @@ class SsdpDiscoveredReceiver {
       baseUrl.startsWith('http://') || baseUrl.startsWith('https://')
           ? baseUrl
           : 'http://$baseUrl';
+
+  Map<String, dynamic> toJson() => {
+        'location': location,
+        'baseUrl': baseUrl,
+        'httpBaseUrl': httpBaseUrl,
+        if (secureBaseUrl != null) 'secureBaseUrl': secureBaseUrl,
+        if (pairingMethods != null) 'pairingMethods': pairingMethods,
+        if (brandName != null) 'brandName': brandName,
+        if (model != null) 'model': model,
+        if (friendlyName != null) 'friendlyName': friendlyName,
+        if (usn != null) 'usn': usn,
+      };
+
+  factory SsdpDiscoveredReceiver.fromJson(Map<String, dynamic> json) {
+    return SsdpDiscoveredReceiver(
+      location: json['location']?.toString() ?? '',
+      baseUrl: json['baseUrl']?.toString() ??
+          json['httpBaseUrl']?.toString() ??
+          '',
+      secureBaseUrl: json['secureBaseUrl']?.toString(),
+      pairingMethods: json['pairingMethods']?.toString(),
+      brandName: json['brandName']?.toString(),
+      model: json['model']?.toString(),
+      friendlyName: json['friendlyName']?.toString(),
+      usn: json['usn']?.toString(),
+    );
+  }
+}
+
+class SsdpDiscoveryResult {
+  final List<SsdpDiscoveredReceiver> receivers;
+  final double mSearchMs;
+  final double manifestMs;
+  final bool usedFallback;
+
+  const SsdpDiscoveryResult({
+    required this.receivers,
+    required this.mSearchMs,
+    required this.manifestMs,
+    this.usedFallback = false,
+  });
+
+  String? get ccwsUrl =>
+      receivers.isNotEmpty ? receivers.first.httpBaseUrl : null;
+
+  Map<String, dynamic> toJson() => {
+        'ccwsUrl': ccwsUrl,
+        'receivers': receivers.map((r) => r.toJson()).toList(),
+        'mSearchMs': mSearchMs,
+        'manifestMs': manifestMs,
+        'usedFallback': usedFallback,
+      };
+
+  factory SsdpDiscoveryResult.fromJson(Map<String, dynamic> json) {
+    final rawReceivers = json['receivers'];
+    final receivers = <SsdpDiscoveredReceiver>[];
+    if (rawReceivers is List) {
+      for (final item in rawReceivers.whereType<Map>()) {
+        receivers.add(
+          SsdpDiscoveredReceiver.fromJson(Map<String, dynamic>.from(item)),
+        );
+      }
+    }
+    return SsdpDiscoveryResult(
+      receivers: receivers,
+      mSearchMs: (json['mSearchMs'] is num)
+          ? (json['mSearchMs'] as num).toDouble()
+          : double.tryParse(json['mSearchMs']?.toString() ?? '') ?? 0.0,
+      manifestMs: (json['manifestMs'] is num)
+          ? (json['manifestMs'] as num).toDouble()
+          : double.tryParse(json['manifestMs']?.toString() ?? '') ?? 0.0,
+      usedFallback: json['usedFallback'] == true,
+    );
+  }
 }
 
 Map<String, String> _parseHttpHeaders(String raw) {
@@ -211,10 +286,11 @@ class SsdpServer {
 }
 
 class SsdpClient {
-  static Future<List<SsdpDiscoveredReceiver>> discover({
+  static Future<SsdpDiscoveryResult> discoverWithTiming({
     int port = ssdpDefaultPort,
     Duration timeout = const Duration(seconds: 2),
     String searchTarget = ssdpSearchTarget,
+    bool allowFallback = true,
     http.Client? httpClient,
   }) async {
     final socket = await RawDatagramSocket.bind(
@@ -224,6 +300,8 @@ class SsdpClient {
     );
     final locations = <String, String?>{};
     final firstHit = Completer<void>();
+    final mSearchSw = Stopwatch()..start();
+    double? firstHitMs;
 
     socket.listen((RawSocketEvent event) {
       if (event != RawSocketEvent.read) return;
@@ -242,6 +320,7 @@ class SsdpClient {
           (target == searchTarget || target.isEmpty)) {
         locations[location] = headers['usn'];
         if (!firstHit.isCompleted) {
+          firstHitMs = mSearchSw.elapsedMicroseconds / 1000.0;
           firstHit.complete();
         }
       }
@@ -268,17 +347,28 @@ class SsdpClient {
       ),
       Future<void>.delayed(timeout),
     ]);
+    mSearchSw.stop();
+    final mSearchMs = firstHitMs ?? (mSearchSw.elapsedMicroseconds / 1000.0);
     socket.close();
 
-    if (locations.isEmpty) {
+    var usedFallback = false;
+    if (locations.isEmpty && allowFallback) {
+      usedFallback = true;
       locations['http://127.0.0.1:44642/manifest'] =
           'uuid:gingaf-tv30-receiver::$searchTarget';
     }
 
     final results = <SsdpDiscoveredReceiver>[];
+    final sortedLocations = locations.entries.toList()
+      ..sort((a, b) {
+        final aDefault = a.key.contains(':44642/') ? 0 : 1;
+        final bDefault = b.key.contains(':44642/') ? 0 : 1;
+        return aDefault.compareTo(bDefault);
+      });
     final client = httpClient ?? http.Client();
+    final manifestSw = Stopwatch()..start();
     try {
-      for (final entry in locations.entries) {
+      for (final entry in sortedLocations) {
         final location = entry.key;
         final usn = entry.value;
         try {
@@ -311,11 +401,167 @@ class SsdpClient {
         }
       }
     } finally {
+      manifestSw.stop();
       if (httpClient == null) {
         client.close();
       }
     }
 
-    return results;
+    return SsdpDiscoveryResult(
+      receivers: results,
+      mSearchMs: mSearchMs,
+      manifestMs:
+          results.isEmpty ? 0.0 : (manifestSw.elapsedMicroseconds / 1000.0),
+      usedFallback: usedFallback,
+    );
+  }
+
+  static Future<List<SsdpDiscoveredReceiver>> discover({
+    int port = ssdpDefaultPort,
+    Duration timeout = const Duration(seconds: 2),
+    String searchTarget = ssdpSearchTarget,
+    bool allowFallback = true,
+    http.Client? httpClient,
+  }) async {
+    final result = await discoverWithTiming(
+      port: port,
+      timeout: timeout,
+      searchTarget: searchTarget,
+      allowFallback: allowFallback,
+      httpClient: httpClient,
+    );
+    return result.receivers;
+  }
+
+  static Future<SsdpDiscoveryResult?> discoverViaHttp(
+    String discoveryUrl, {
+    int? ssdpPort,
+    Duration? timeout,
+    http.Client? httpClient,
+  }) async {
+    final base = discoveryUrl.replaceAll(RegExp(r'/+$'), '');
+    final query = <String, String>{
+      if (ssdpPort != null) 'ssdpPort': '$ssdpPort',
+      if (timeout != null) 'timeoutMs': '${timeout.inMilliseconds}',
+    };
+    final baseUri = Uri.parse(
+      base.endsWith('/discover') ? base : '$base/discover',
+    );
+    final uri = query.isEmpty ? baseUri : baseUri.replace(queryParameters: query);
+    final client = httpClient ?? http.Client();
+    try {
+      final res = await client.get(uri);
+      if (res.statusCode == 200 && res.body.isNotEmpty) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map) {
+          return SsdpDiscoveryResult.fromJson(
+            Map<String, dynamic>.from(decoded),
+          );
+        }
+      }
+    } catch (e) {
+      _logger.warning('Failed to query discovery service at $uri: $e');
+    } finally {
+      if (httpClient == null) {
+        client.close();
+      }
+    }
+    return null;
+  }
+}
+
+class DiscoveryServer {
+  final int _port;
+  final int ssdpPort;
+  final Duration defaultTimeout;
+  HttpServer? _server;
+  bool _running = false;
+
+  int get port => _server?.port ?? _port;
+  bool get isRunning => _running;
+
+  static const _corsHeaders = {
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET, OPTIONS',
+    'Access-Control-Allow-Headers': '*',
+    'Access-Control-Allow-Private-Network': 'true',
+  };
+
+  DiscoveryServer({
+    int port = discoveryDefaultPort,
+    this.ssdpPort = ssdpDefaultPort,
+    this.defaultTimeout = const Duration(seconds: 2),
+  }) : _port = port;
+
+  Future<void> start() async {
+    if (_running) return;
+    _server = await HttpServer.bind(InternetAddress.anyIPv4, _port);
+    _server!.idleTimeout = null;
+    _running = true;
+    _logger.info(
+      'Discovery service listening on http://0.0.0.0:$port (SSDP M-SEARCH UDP $ssdpPort)',
+    );
+    unawaited(_server!.forEach(_handleRequest));
+  }
+
+  Future<void> _handleRequest(HttpRequest request) async {
+    _corsHeaders.forEach(request.response.headers.set);
+    if (request.method == 'OPTIONS') {
+      request.response.statusCode = HttpStatus.ok;
+      await request.response.close();
+      return;
+    }
+
+    final reqPath = request.uri.path;
+    if (request.method == 'GET' && reqPath == '/health') {
+      request.response.statusCode = HttpStatus.ok;
+      request.response.headers.contentType = ContentType.json;
+      request.response.write(
+        jsonEncode({
+          'status': 'ok',
+          'mode': 'discoveryOnly',
+          'port': port,
+          'ssdpPort': ssdpPort,
+        }),
+      );
+      await request.response.close();
+      return;
+    }
+
+    if (request.method == 'GET' &&
+        (reqPath == '/discover' || reqPath == '/discover/')) {
+      final qp = request.uri.queryParameters;
+      final effectiveSsdpPort =
+          int.tryParse(qp['ssdpPort'] ?? '') ?? ssdpPort;
+      final timeoutMs = int.tryParse(qp['timeoutMs'] ?? '');
+      final timeout = (timeoutMs != null && timeoutMs > 0)
+          ? Duration(milliseconds: timeoutMs)
+          : defaultTimeout;
+      final allowFallback = qp['fallback'] == 'true';
+
+      final result = await SsdpClient.discoverWithTiming(
+        port: effectiveSsdpPort,
+        timeout: timeout,
+        allowFallback: allowFallback,
+      );
+      request.response.statusCode = HttpStatus.ok;
+      request.response.headers.contentType = ContentType.json;
+      request.response.write(jsonEncode(result.toJson()));
+      await request.response.close();
+      return;
+    }
+
+    request.response.statusCode = HttpStatus.notFound;
+    request.response.headers.contentType = ContentType.json;
+    request.response.write(jsonEncode({'error': 'Not found'}));
+    await request.response.close();
+  }
+
+  Future<void> stop() async {
+    if (!_running) return;
+    _running = false;
+    final srv = _server;
+    _server = null;
+    await srv?.close(force: true);
   }
 }

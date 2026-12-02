@@ -1,9 +1,12 @@
+import 'dart:convert';
+
 import 'package:http/http.dart' as http;
 
 const String ssdpSearchTarget =
     'urn:schemas-sbtvd-org:service:TV3.0WebServices:1';
 const String ssdpMulticastAddress = '239.255.255.250';
 const int ssdpDefaultPort = 1900;
+const int discoveryDefaultPort = 44643;
 
 class SsdpDiscoveredReceiver {
   final String location;
@@ -30,6 +33,80 @@ class SsdpDiscoveredReceiver {
       baseUrl.startsWith('http://') || baseUrl.startsWith('https://')
           ? baseUrl
           : 'http://$baseUrl';
+
+  Map<String, dynamic> toJson() => {
+        'location': location,
+        'baseUrl': baseUrl,
+        'httpBaseUrl': httpBaseUrl,
+        if (secureBaseUrl != null) 'secureBaseUrl': secureBaseUrl,
+        if (pairingMethods != null) 'pairingMethods': pairingMethods,
+        if (brandName != null) 'brandName': brandName,
+        if (model != null) 'model': model,
+        if (friendlyName != null) 'friendlyName': friendlyName,
+        if (usn != null) 'usn': usn,
+      };
+
+  factory SsdpDiscoveredReceiver.fromJson(Map<String, dynamic> json) {
+    return SsdpDiscoveredReceiver(
+      location: json['location']?.toString() ?? '',
+      baseUrl: json['baseUrl']?.toString() ??
+          json['httpBaseUrl']?.toString() ??
+          '',
+      secureBaseUrl: json['secureBaseUrl']?.toString(),
+      pairingMethods: json['pairingMethods']?.toString(),
+      brandName: json['brandName']?.toString(),
+      model: json['model']?.toString(),
+      friendlyName: json['friendlyName']?.toString(),
+      usn: json['usn']?.toString(),
+    );
+  }
+}
+
+class SsdpDiscoveryResult {
+  final List<SsdpDiscoveredReceiver> receivers;
+  final double mSearchMs;
+  final double manifestMs;
+  final bool usedFallback;
+
+  const SsdpDiscoveryResult({
+    required this.receivers,
+    required this.mSearchMs,
+    required this.manifestMs,
+    this.usedFallback = false,
+  });
+
+  String? get ccwsUrl =>
+      receivers.isNotEmpty ? receivers.first.httpBaseUrl : null;
+
+  Map<String, dynamic> toJson() => {
+        'ccwsUrl': ccwsUrl,
+        'receivers': receivers.map((r) => r.toJson()).toList(),
+        'mSearchMs': mSearchMs,
+        'manifestMs': manifestMs,
+        'usedFallback': usedFallback,
+      };
+
+  factory SsdpDiscoveryResult.fromJson(Map<String, dynamic> json) {
+    final rawReceivers = json['receivers'];
+    final receivers = <SsdpDiscoveredReceiver>[];
+    if (rawReceivers is List) {
+      for (final item in rawReceivers.whereType<Map>()) {
+        receivers.add(
+          SsdpDiscoveredReceiver.fromJson(Map<String, dynamic>.from(item)),
+        );
+      }
+    }
+    return SsdpDiscoveryResult(
+      receivers: receivers,
+      mSearchMs: (json['mSearchMs'] is num)
+          ? (json['mSearchMs'] as num).toDouble()
+          : double.tryParse(json['mSearchMs']?.toString() ?? '') ?? 0.0,
+      manifestMs: (json['manifestMs'] is num)
+          ? (json['manifestMs'] as num).toDouble()
+          : double.tryParse(json['manifestMs']?.toString() ?? '') ?? 0.0,
+      usedFallback: json['usedFallback'] == true,
+    );
+  }
 }
 
 class SsdpServer {
@@ -54,12 +131,78 @@ class SsdpServer {
 }
 
 class SsdpClient {
+  static Future<SsdpDiscoveryResult> discoverWithTiming({
+    int port = ssdpDefaultPort,
+    Duration timeout = const Duration(seconds: 2),
+    String searchTarget = ssdpSearchTarget,
+    bool allowFallback = true,
+    http.Client? httpClient,
+  }) async {
+    return const SsdpDiscoveryResult(
+      receivers: [],
+      mSearchMs: 0.0,
+      manifestMs: 0.0,
+    );
+  }
+
   static Future<List<SsdpDiscoveredReceiver>> discover({
     int port = ssdpDefaultPort,
     Duration timeout = const Duration(seconds: 2),
     String searchTarget = ssdpSearchTarget,
+    bool allowFallback = true,
     http.Client? httpClient,
   }) async {
     return const [];
   }
+
+  static Future<SsdpDiscoveryResult?> discoverViaHttp(
+    String discoveryUrl, {
+    int? ssdpPort,
+    Duration? timeout,
+    http.Client? httpClient,
+  }) async {
+    final base = discoveryUrl.replaceAll(RegExp(r'/+$'), '');
+    final query = <String, String>{
+      if (ssdpPort != null) 'ssdpPort': '$ssdpPort',
+      if (timeout != null) 'timeoutMs': '${timeout.inMilliseconds}',
+    };
+    final baseUri = Uri.parse(
+      base.endsWith('/discover') ? base : '$base/discover',
+    );
+    final uri = query.isEmpty ? baseUri : baseUri.replace(queryParameters: query);
+    final client = httpClient ?? http.Client();
+    try {
+      final res = await client.get(uri);
+      if (res.statusCode == 200 && res.body.isNotEmpty) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map) {
+          return SsdpDiscoveryResult.fromJson(
+            Map<String, dynamic>.from(decoded),
+          );
+        }
+      }
+    } catch (_) {
+    } finally {
+      if (httpClient == null) {
+        client.close();
+      }
+    }
+    return null;
+  }
+}
+
+class DiscoveryServer {
+  final int port;
+  final int ssdpPort;
+  final Duration defaultTimeout;
+  bool get isRunning => false;
+
+  DiscoveryServer({
+    this.port = discoveryDefaultPort,
+    this.ssdpPort = ssdpDefaultPort,
+    this.defaultTimeout = const Duration(seconds: 2),
+  });
+
+  Future<void> start() async {}
+  Future<void> stop() async {}
 }
