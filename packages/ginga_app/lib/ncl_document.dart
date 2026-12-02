@@ -259,6 +259,27 @@ class NclDocument extends BaseGingaApp {
     _channelCloseSubs[channel] = channel.onClose.listen((_) {
       _handleRemoteDeviceDisconnected(channel, baseClass);
     });
+
+    if (_body.getMainState() == NclStateType.occurring) {
+      bool startedAny = false;
+      for (final media in _body.descendants.whereType<Media>()) {
+        final devSpec = getDeviceClassForMedia(media);
+        if (devSpec == null || media.id == null) continue;
+        final parsedSpec = parseRemoteDeviceSpec(devSpec);
+        if (parsedSpec.classId != baseClass) continue;
+        if (media.getMainNclEvent().state == NclStateType.sleeping &&
+            hasConnectedRemoteDeviceForMedia(media)) {
+          scheduler.stackNclAction(
+            media.getMainNclEvent(),
+            NclActionType.start,
+          );
+          startedAny = true;
+        }
+      }
+      if (startedAny) {
+        scheduler.tick(0);
+      }
+    }
   }
 
   void _handleRemoteDeviceDisconnected(
@@ -574,25 +595,48 @@ class NclDocument extends BaseGingaApp {
         baseUri?.toString() ?? docSrc,
       );
       if (resolvedUri.isScheme('http') || resolvedUri.isScheme('https')) {
-        resolvedNodeSrc = resolvedUri.toString();
+        if (resolvedUri.host.endsWith('.apps.localhost') &&
+            resolvedUri.path.startsWith('/media/')) {
+          resolvedNodeSrc = resolvedUri.path;
+        } else {
+          resolvedNodeSrc = resolvedUri.toString();
+        }
       } else if (docSrc.isNotEmpty && !docSrc.trim().startsWith('<')) {
         final normDoc = docSrc.replaceAll('\\', '/');
         final slashIdx = normDoc.lastIndexOf('/');
         if (slashIdx != -1) {
-          resolvedNodeSrc =
+          final relPath =
               '${normDoc.substring(0, slashIdx + 1)}$resolvedNodeSrc';
+          final fallbackResolved = appContext.resolveUri(relPath);
+          if (fallbackResolved.isScheme('http') ||
+              fallbackResolved.isScheme('https')) {
+            if (fallbackResolved.host.endsWith('.apps.localhost') &&
+                fallbackResolved.path.startsWith('/media/')) {
+              resolvedNodeSrc = fallbackResolved.path;
+            } else {
+              resolvedNodeSrc = fallbackResolved.toString();
+            }
+          } else {
+            resolvedNodeSrc = relPath;
+          }
         }
       }
     }
+    final lowerSrc = (media.src ?? '').toLowerCase();
+    final inferredType = media.rawAttributes['type'] ??
+        (lowerSrc.endsWith('.ncl360')
+            ? 'application/x-ncl360'
+            : (lowerSrc.endsWith('.html') || lowerSrc.endsWith('.htm')
+                ? 'text/html'
+                : (lowerSrc.endsWith('.ncl')
+                    ? 'application/x-ginga-ncl'
+                    : 'application/octet-stream')));
     final nodeMetadata = <String, dynamic>{
       'nodeId': nodeId,
       if (resolvedNodeSrc != null) 'nodeSrc': resolvedNodeSrc,
       if (media.src != null) 'rawNodeSrc': media.src,
       'appId': applicationId,
-      'type': media.rawAttributes['type'] ??
-          ((media.src?.endsWith('.ncl360') ?? false)
-              ? 'application/x-ncl360'
-              : 'application/octet-stream'),
+      'type': inferredType,
       if (props.isNotEmpty) 'properties': props,
     };
     for (final ch in channels) {
