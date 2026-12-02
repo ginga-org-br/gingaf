@@ -1,13 +1,18 @@
+import 'dart:convert';
+
 import 'package:gingacc/ginga_config.dart';
+import 'package:json5/json5.dart';
 
 export 'package:gingacc/ginga_config.dart'
     show
-        extractRemoteDevicesFromSrc,
+        extractRemoteDevicesEmbeddedFromSrc,
         formatBounds,
         normalizeRemoteDeviceClass,
         parseBoolFlag,
         parseBounds,
         parseBreakpoints,
+        parseGingafMode,
+        parsePort,
         parseRemoteDevices,
         parseVariables;
 
@@ -22,9 +27,20 @@ String buildGingaBrowserUrl(
   final appValue = (resolvedAppUrl != null && resolvedAppUrl.isNotEmpty)
       ? resolvedAppUrl.split('?').first
       : rawPath;
-  final nextParams = Map<String, String>.from(current.queryParameters);
-  nextParams['app'] = appValue;
-  nextParams.remove('remoteDevices');
+
+  final configMap = <String, dynamic>{};
+  final rawCurrentConfig = current.queryParameters['config']?.trim();
+  if (rawCurrentConfig != null && rawCurrentConfig.startsWith('{')) {
+    try {
+      final decoded = json5Decode(rawCurrentConfig);
+      if (decoded is Map) {
+        configMap.addAll(Map<String, dynamic>.from(decoded));
+      }
+    } catch (_) {}
+  }
+
+  configMap.remove('remoteDevicesEmbedded');
+  configMap['app'] = appValue;
 
   if (qIdx != -1) {
     final extraQuery = selectedFile.substring(qIdx + 1).split('#').first;
@@ -33,24 +49,28 @@ String buildGingaBrowserUrl(
       if (!GingaConfig.launchKeys.contains(entry.key) &&
           !GingaConfig.isSupportedVariableGroupKey(entry.key)) {
         throw FormatException(
-          "Unsupported query parameter '${entry.key}'. Use strict camelCase parameters.",
+          "Unsupported query parameter '${entry.key}'. Use valid GingaConfig keys.",
         );
       }
-      nextParams[entry.key] = entry.value;
+      if (entry.key == 'remoteDevicesEmbedded') {
+        configMap[entry.key] = parseRemoteDevices(entry.value);
+      } else {
+        configMap[entry.key] = entry.value;
+      }
     }
   }
 
-  final rawQuery = nextParams.entries.map((e) {
-    final encodedKey = Uri.encodeQueryComponent(e.key);
-    final encodedVal = Uri.encodeQueryComponent(e.value)
+  final String rawQuery;
+  if (configMap.length == 1 && configMap.containsKey('app')) {
+    final encodedApp = Uri.encodeQueryComponent(appValue)
         .replaceAll('%3A', ':')
         .replaceAll('%3a', ':')
         .replaceAll('%2F', '/')
-        .replaceAll('%2f', '/')
-        .replaceAll('%2C', ',')
-        .replaceAll('%2c', ',');
-    return '$encodedKey=$encodedVal';
-  }).join('&');
+        .replaceAll('%2f', '/');
+    rawQuery = 'app=$encodedApp';
+  } else {
+    rawQuery = 'config=${Uri.encodeQueryComponent(jsonEncode(configMap))}';
+  }
 
   return current.replace(query: rawQuery).toString();
 }

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -285,8 +286,8 @@ void main() {
 
     test('resolveGingaConfig parses playground without app', () async {
       final parsed = await resolveGingaConfig(
-        args: ['--playground'],
-        environment: {},
+        args: ['{playground:true}'],
+        dartDefines: {},
       );
       expect(parsed.config.playground, isTrue);
       expect(parsed.config.app, isNull);
@@ -294,32 +295,32 @@ void main() {
 
     test('resolveGingaConfig parses playground with app', () async {
       final parsed = await resolveGingaConfig(
-        args: ['--playground', '--app=examples/video.ncl'],
-        environment: {},
+        args: ['{playground:true,app:"examples/video.ncl"}'],
+        dartDefines: {},
       );
       expect(parsed.config.playground, isTrue);
       expect(parsed.config.app, equals('examples/video.ncl'));
     });
 
-    test('buildGingaBrowserUrl updates app and remoteDevices query params', () {
+    test('buildGingaBrowserUrl updates config query param with remoteDevicesEmbedded',
+        () {
       final updated = buildGingaBrowserUrl(
         'http://localhost:8080/playground',
-        'multidevice/multidevice_vlibras_vr360.ncl?remoteDevices=ncl-360-vr,accessibility',
+        'multidevice/multidevice_vlibras_vr360.ncl?remoteDevicesEmbedded=ncl-360-vr,accessibility',
         resolvedAppUrl:
-            'http://localhost:8080/examples/multidevice/multidevice_vlibras_vr360.ncl?remoteDevices=ncl-360-vr,accessibility',
-      );
-      expect(
-        updated,
-        'http://localhost:8080/playground?app=http://localhost:8080/examples/multidevice/multidevice_vlibras_vr360.ncl&remoteDevices=ncl-360-vr,accessibility',
+            'http://localhost:8080/examples/multidevice/multidevice_vlibras_vr360.ncl?remoteDevicesEmbedded=ncl-360-vr,accessibility',
       );
       final uri = Uri.parse(updated);
+      expect(uri.queryParameters['app'], isNull);
+      final cfg =
+          jsonDecode(uri.queryParameters['config']!) as Map<String, dynamic>;
       expect(
-        uri.queryParameters['app'],
+        cfg['app'],
         'http://localhost:8080/examples/multidevice/multidevice_vlibras_vr360.ncl',
       );
       expect(
-        uri.queryParameters['remoteDevices'],
-        'ncl-360-vr,accessibility',
+        cfg['remoteDevicesEmbedded'],
+        equals(['ncl-360-vr', 'accessibility']),
       );
     });
 

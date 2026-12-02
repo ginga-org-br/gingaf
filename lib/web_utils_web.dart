@@ -2,27 +2,13 @@ import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
 import 'package:flutter/foundation.dart' show debugPrint;
-import 'package:gingacc/ginga_config.dart';
+import 'package:json5/json5.dart';
 import 'package:web/web.dart' as web;
 
 import 'arg_parsers.dart';
 import 'web_utils_web_tv30_testbed.dart' deferred as tv30_testbed;
 
 export 'arg_parsers.dart' show buildGingaBrowserUrl;
-
-const Map<String, List<String>> _sessionStorageAliases = {
-  'config': ['GINGA_config', 'GINGA_CONFIG'],
-  'app': ['GINGA_app', 'GINGA_APP'],
-  'playground': ['GINGA_playground', 'GINGA_PLAYGROUND'],
-  'ccws': ['GINGA_ccws', 'GINGA_CCWS'],
-  'breakpoints': ['GINGA_breakpoints', 'GINGA_BREAKPOINTS'],
-  'bounds': ['GINGA_bounds', 'GINGA_BOUNDS'],
-  'variables': ['GINGA_variables', 'GINGA_VARIABLES'],
-  'users': ['GINGA_users', 'GINGA_USERS'],
-  'mainAv': ['GINGA_mainAv', 'GINGA_MAINAV'],
-  'startMainAv': ['GINGA_startMainAv', 'GINGA_STARTMAINAV'],
-  'remoteDevices': ['GINGA_remoteDevices', 'GINGA_REMOTEDEVICES'],
-};
 
 Uri? getCurrentWebUri() {
   try {
@@ -47,61 +33,43 @@ String? _getSessionStorageItem(String key) {
   return null;
 }
 
-void _extractHostObject(JSObject? obj, Map<String, dynamic> target) {
-  if (obj == null) return;
-  for (final key in GingaConfig.launchKeys) {
-    if (target.containsKey(key)) continue;
-    try {
-      if (obj.hasProperty(key.toJS).toDart) {
-        final val = obj.getProperty<JSAny?>(key.toJS)?.dartify();
-        if (val != null && val.toString().trim().isNotEmpty) {
-          target[key] = val;
-        }
-      }
-    } catch (_) {}
-  }
+Map<String, dynamic>? _readJsConfigFromWindow(web.Window target) {
+  try {
+    if (!target.hasProperty('GingaConfig'.toJS).toDart) return null;
+    final raw = target.getProperty<JSAny?>('GingaConfig'.toJS)?.dartify();
+    if (raw is Map) {
+      return Map<String, dynamic>.from(raw);
+    }
+    if (raw is String && raw.trim().isNotEmpty) {
+      return {'config': raw.trim()};
+    }
+  } catch (_) {}
+  return null;
 }
 
 Map<String, dynamic> getWebHostConfigOverrides() {
-  final overrides = <String, dynamic>{};
-
-  try {
-    for (final name in const ['Ginga', 'GingaApp']) {
-      if (web.window.hasProperty(name.toJS).toDart) {
-        _extractHostObject(
-          web.window.getProperty<JSObject?>(name.toJS),
-          overrides,
-        );
-      }
-    }
-  } catch (_) {}
+  final own = _readJsConfigFromWindow(web.window);
+  if (own != null && own.isNotEmpty) return own;
 
   try {
     final parent = web.window.parent;
     if (parent != null && parent != web.window) {
-      for (final name in const ['Ginga', 'GingaApp']) {
-        if (parent.hasProperty(name.toJS).toDart) {
-          _extractHostObject(
-            parent.getProperty<JSObject?>(name.toJS),
-            overrides,
-          );
-        }
-      }
+      final fromParent = _readJsConfigFromWindow(parent);
+      if (fromParent != null && fromParent.isNotEmpty) return fromParent;
     }
   } catch (_) {}
 
-  for (final entry in _sessionStorageAliases.entries) {
-    if (overrides.containsKey(entry.key)) continue;
-    for (final storageKey in entry.value) {
-      final raw = _getSessionStorageItem(storageKey);
-      if (raw != null && raw.trim().isNotEmpty) {
-        overrides[entry.key] = raw.trim();
-        break;
-      }
-    }
+  final storedConfig = _getSessionStorageItem('GINGA_CONFIG');
+  if (storedConfig != null && storedConfig.trim().isNotEmpty) {
+    return {'config': storedConfig.trim()};
   }
 
-  return overrides;
+  final storedApp = _getSessionStorageItem('GINGA_APP');
+  if (storedApp != null && storedApp.trim().isNotEmpty) {
+    return {'app': storedApp.trim()};
+  }
+
+  return const {};
 }
 
 String? lastSyncedBrowserUrl;
@@ -134,13 +102,12 @@ void notifyParentAppExited() {
 bool isTv30Testbed() {
   try {
     final query = Uri.parse(web.window.location.href).queryParameters;
-    final tv30Param = query['tv30testbed'];
-    final overlayParam = query['overlay'];
-    if ((tv30Param != null &&
-            (tv30Param.isEmpty || parseBoolFlag(tv30Param) == true)) ||
-        (overlayParam != null &&
-            (overlayParam.isEmpty || parseBoolFlag(overlayParam) == true))) {
-      return true;
+    final rawConfig = query['config']?.trim();
+    if (rawConfig != null && rawConfig.startsWith('{')) {
+      final decoded = json5Decode(rawConfig);
+      if (decoded is Map && parseBoolFlag(decoded['overlay']) == true) {
+        return true;
+      }
     }
     final parent = web.window.parent;
     if (parent != null && parent != web.window) {
