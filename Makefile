@@ -100,7 +100,7 @@ test-linux-distros:
 	bash linux/test-linux-distros.sh
 
 test:
-	flutter test test packages/gingacc/test packages/ginga_app/test packages/ginga_appui/test packages/plugins/test packages/playground/test --no-pub
+	flutter test test packages/gingacc/test packages/ginga_app/test packages/ginga_appui/test packages/plugins/test packages/playground/test packages/testbed_mqtt/test --no-pub
 
 format:
 	dart format .
@@ -130,7 +130,7 @@ run-playground-web: build-web
 	node serve.js
 
 run-playground-desktop: deps
-	flutter run --release --no-pub -d $(DEVICE) --dart-define="GINGA_playground=true" || true
+	flutter run --release --no-pub -d $(DEVICE) --dart-define='GINGA_CONFIG={playground:true}' || true
 
 deploy-folder: build-web
 	$(if $(strip $(GINGA_ORG_DEPLOY)),,$(error GINGA_ORG_DEPLOY environment variable is not set))
@@ -156,4 +156,4 @@ run-example: deps
 	$(info ======================================================================)
 	$(info Running Example: $(APP_TARGET))
 	$(info ======================================================================)
-	flutter run $(if $(filter linux windows macos,$(DEVICE)),--release,) --no-pub -d $(DEVICE) --dart-define="GINGA_app=$(APP_TARGET)" --dart-define="GINGA_playground=false" || true
+	flutter run $(if $(filter linux windows macos,$(DEVICE)),--release,) --no-pub -d $(DEVICE) --dart-define="GINGA_APP=$(APP_TARGET)" || true
