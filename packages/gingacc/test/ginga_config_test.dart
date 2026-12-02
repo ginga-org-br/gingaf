@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:gingacc/gingacc.dart';
@@ -14,7 +15,7 @@ void main() {
       expect(config.mainAv, equals(GingaConfig.defaultMainAv));
       expect(config.bounds, equals(GingaConfig.defaultBounds));
       expect(config.breakpoints, isEmpty);
-      expect(config.remoteDevices, isEmpty);
+      expect(config.remoteDevicesEmbedded, isEmpty);
       expect(config.variables['system.language'], equals('por'));
       expect(config.variables['system.screenSize'], equals('1280,720'));
       expect(config.variables['system.screenGraphicSize'], equals('1280,720'));
@@ -31,7 +32,7 @@ void main() {
         mainAv: 'custom.mp4',
         bounds: const (left: 10.0, top: 20.0, width: 1920.0, height: 1080.0),
         breakpoints: const [4, 12],
-        remoteDevices: const ['ncl-360-vr', 'accessibility'],
+        remoteDevicesEmbedded: const ['ncl-360-vr', 'accessibility'],
         variables: const {'system.language': 'eng', 'user.age': '30'},
         users: users,
       );
@@ -43,7 +44,7 @@ void main() {
       expect(config.bounds.width, equals(1920.0));
       expect(config.bounds.height, equals(1080.0));
       expect(config.breakpoints, equals([4, 12]));
-      expect(config.remoteDevices, equals(['ncl-360-vr', 'accessibility']));
+      expect(config.remoteDevicesEmbedded, equals(['ncl-360-vr', 'accessibility']));
       expect(config.variables['system.language'], equals('eng'));
       expect(config.variables['user.age'], equals('30'));
       expect(config.variables['system.screenSize'], equals('1920,1080'));
@@ -60,7 +61,7 @@ void main() {
         "mainAv": "video.mp4",
         "bounds": {"left": 10, "top": 20, "width": 1920, "height": 1080},
         "breakpoints": [5, 15],
-        "remoteDevices": ["ncl-360-vr", "accessibility"],
+        "remoteDevicesEmbedded": ["ncl-360-vr", "accessibility"],
         "users": [
           {"id": "u1", "name": "Bob", "properties": {"age": 30}}
         ],
@@ -86,7 +87,7 @@ void main() {
         equals(const (left: 10.0, top: 20.0, width: 1920.0, height: 1080.0)),
       );
       expect(config.breakpoints, equals([5, 15]));
-      expect(config.remoteDevices, equals(['ncl-360-vr', 'accessibility']));
+      expect(config.remoteDevicesEmbedded, equals(['ncl-360-vr', 'accessibility']));
       expect(config.users.getUser('u1')?.name, equals('Bob'));
       expect(config.variables['system.language'], equals('eng'));
       expect(config.getGroup('system')['language'], equals('eng'));
@@ -196,7 +197,7 @@ void main() {
         mainAv: 'https://example.com/stream.mp4',
         bounds: const (left: 16.0, top: 8.0, width: 1920.0, height: 1080.0),
         breakpoints: const [3, 9, 27],
-        remoteDevices: const ['ncl-360-vr', 'accessibility'],
+        remoteDevicesEmbedded: const ['ncl-360-vr', 'accessibility'],
         variables: const {
           'system.language': 'spa',
           'channel.num': '42',
@@ -216,7 +217,7 @@ void main() {
       expect(decoded.mainAv, equals(original.mainAv));
       expect(decoded.bounds, equals(original.bounds));
       expect(decoded.breakpoints, equals(original.breakpoints));
-      expect(decoded.remoteDevices, equals(original.remoteDevices));
+      expect(decoded.remoteDevicesEmbedded, equals(original.remoteDevicesEmbedded));
       expect(decoded.variables['system.language'], equals('spa'));
       expect(decoded.variables['channel.num'], equals('42'));
       expect(decoded.variables['customKey'], equals('customVal'));
@@ -224,7 +225,12 @@ void main() {
       expect(decoded.users.getUserProperty('u1', 'age'), equals(28));
     });
 
-    test('toCliArgs and toQueryParameters emit strict camelCase keys only', () {
+    test('toCliArgs and toQueryParameters emit single-parameter JSON or app',
+        () {
+      final appOnly = GingaConfig(app: 'examples/video.ncl');
+      expect(appOnly.toCliArgs(), equals(['examples/video.ncl']));
+      expect(appOnly.toQueryParameters(), equals({'app': 'examples/video.ncl'}));
+
       final cfg = GingaConfig(
         app: 'examples/video.ncl',
         playground: true,
@@ -233,37 +239,35 @@ void main() {
         mainAv: 'custom.mp4',
         bounds: const (left: 0, top: 0, width: 1920, height: 1080),
         breakpoints: const [4, 8],
-        remoteDevices: const ['ncl-360-vr', 'accessibility'],
+        remoteDevicesEmbedded: const ['ncl-360-vr', 'accessibility'],
         variables: const {'system.language': 'eng', 'custom': 'val'},
       );
 
-      final cli = cfg.toCliArgs(configPath: 'ginga_config.json');
-      expect(cli, contains('--config=ginga_config.json'));
-      expect(cli, contains('--app=examples/video.ncl'));
-      expect(cli, contains('--playground=true'));
-      expect(cli, contains('--ccws=true'));
-      expect(cli, contains('--startMainAv=true'));
-      expect(cli, contains('--mainAv=custom.mp4'));
-      expect(cli, contains('--bounds=0,0,1920,1080'));
-      expect(cli, contains('--breakpoints=4,8'));
-      expect(cli, contains('--remoteDevices=ncl-360-vr,accessibility'));
-      expect(cli, contains('-Dsystem.language=eng'));
-      expect(cli, contains('-Dcustom=val'));
-      expect(cli.any((a) => a.startsWith('--no-')), isFalse);
-      expect(cli.any((a) => a.contains('remote-devices')), isFalse);
+      expect(
+        cfg.toCliArgs(configPath: 'ginga_config.json'),
+        equals(['ginga_config.json']),
+      );
+      expect(
+        cfg.toQueryParameters(configPath: 'ginga_config.json'),
+        equals({'config': 'ginga_config.json'}),
+      );
 
-      final query = cfg.toQueryParameters(configPath: 'ginga_config.json');
-      expect(query['config'], equals('ginga_config.json'));
-      expect(query['app'], equals('examples/video.ncl'));
-      expect(query['playground'], equals('true'));
-      expect(query['ccws'], equals('true'));
-      expect(query['startMainAv'], equals('true'));
-      expect(query['mainAv'], equals('custom.mp4'));
-      expect(query['bounds'], equals('0,0,1920,1080'));
-      expect(query['breakpoints'], equals('4,8'));
-      expect(query['remoteDevices'], equals('ncl-360-vr,accessibility'));
-      expect(query['system.language'], equals('eng'));
-      expect(query['variables'], equals('{"custom":"val"}'));
+      final cli = cfg.toCliArgs();
+      expect(cli.length, equals(1));
+      final cliMap = jsonDecode(cli.single) as Map<String, dynamic>;
+      expect(cliMap['app'], equals('examples/video.ncl'));
+      expect(cliMap['playground'], isTrue);
+      expect(cliMap['ccws'], isTrue);
+      expect(cliMap['startMainAv'], isTrue);
+      expect(cliMap['mainAv'], equals('custom.mp4'));
+      expect(cliMap['breakpoints'], equals([4, 8]));
+      expect(cliMap['remoteDevicesEmbedded'], equals(['ncl-360-vr', 'accessibility']));
+      expect(cliMap['variables'], equals({'system.language': 'eng', 'custom': 'val'}));
+
+      final query = cfg.toQueryParameters();
+      expect(query.keys.toList(), equals(['config']));
+      final queryMap = jsonDecode(query['config']!) as Map<String, dynamic>;
+      expect(queryMap, equals(cliMap));
     });
 
     test(
@@ -413,13 +417,13 @@ void main() {
 
       expect(normalizeRemoteDeviceClass(' acessibility '), equals('accessibility'));
       expect(
-        extractRemoteDevicesFromSrc(
-          'examples/main.ncl?remoteDevices=ncl-360-vr,acessibility#frag',
+        extractRemoteDevicesEmbeddedFromSrc(
+          'examples/main.ncl?remoteDevicesEmbedded=ncl-360-vr,acessibility#frag',
         ),
         equals(['ncl-360-vr', 'accessibility']),
       );
-      expect(extractRemoteDevicesFromSrc('examples/main.ncl'), isEmpty);
-      expect(extractRemoteDevicesFromSrc(null), isEmpty);
+      expect(extractRemoteDevicesEmbeddedFromSrc('examples/main.ncl'), isEmpty);
+      expect(extractRemoteDevicesEmbeddedFromSrc(null), isEmpty);
     });
 
     test('copyWith, setVariable stream, toJson variants, and toString work accurately',
@@ -451,7 +455,7 @@ void main() {
       expect(fullMap['startMainAv'], isFalse);
       expect(fullMap['mainAv'], equals(GingaConfig.defaultMainAv));
       expect(resized.toJson(pretty: true), contains('\n  "app": "a.ncl"'));
-      expect(resized.toString(), contains('playground: true'));
+      expect(resized.toString(), contains('"playground":true'));
     });
 
     test('fromMap and decodeJsonToMap validate types, quotes, and HTTP relative paths',

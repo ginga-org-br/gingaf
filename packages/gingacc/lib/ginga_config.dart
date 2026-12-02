@@ -6,7 +6,37 @@ import 'package:path/path.dart' as p;
 
 import 'gingacc.dart';
 
+const String defaultTestbedMqttUrl = 'mqtt://localhost:1883';
+
 typedef Bounds = ({double left, double top, double width, double height});
+
+enum GingafMode {
+  appWithCcws,
+  ccwsOnly,
+  appOnly,
+  remoteDevice,
+  discoveryOnly,
+}
+
+GingafMode parseGingafMode(dynamic raw) {
+  if (raw is GingafMode) return raw;
+  final str = raw?.toString().trim() ?? '';
+  for (final mode in GingafMode.values) {
+    if (mode.name == str) return mode;
+  }
+  throw FormatException(
+    "Invalid GingafMode '$raw'. Expected one of: ${GingafMode.values.map((m) => m.name).join(', ')}",
+  );
+}
+
+int parsePort(dynamic raw, {required String name}) {
+  final int? parsed =
+      raw is int ? raw : int.tryParse(raw?.toString().trim() ?? '');
+  if (parsed == null || parsed < 0 || parsed > 65535) {
+    throw FormatException("Invalid port value '$raw' for '$name'");
+  }
+  return parsed;
+}
 
 bool? parseBoolFlag(dynamic raw) {
   if (raw == null) return null;
@@ -24,6 +54,7 @@ bool? parseBoolFlag(dynamic raw) {
 String normalizeRemoteDeviceClass(String raw) {
   final trimmed = raw.trim();
   if (trimmed == 'acessibility') return 'accessibility';
+  if (trimmed == 'html-acessibility') return 'html-accessibility';
   return trimmed;
 }
 
@@ -204,13 +235,13 @@ Map<String, String> parseVariables(dynamic raw) {
   return out;
 }
 
-List<String> extractRemoteDevicesFromSrc(String? src) {
+List<String> extractRemoteDevicesEmbeddedFromSrc(String? src) {
   if (src == null || !src.contains('?')) return const [];
   final qIdx = src.indexOf('?');
   final queryPart = src.substring(qIdx + 1).split('#').first;
   try {
     final params = Uri.splitQueryString(queryPart);
-    final raw = params['remoteDevices'];
+    final raw = params['remoteDevicesEmbedded'];
     if (raw == null || raw.trim().isEmpty) return const [];
     return parseRemoteDevices(raw);
   } catch (_) {
@@ -239,16 +270,24 @@ class GingaConfig {
   ];
 
   static const Set<String> schemaKeys = {
+    'mode',
     'app',
     'playground',
     'ccws',
+    'ccwsUrl',
+    'discoveryUrl',
+    'port',
+    'ssdpPort',
+    'overlay',
     'breakpoints',
     'bounds',
     'variables',
     'users',
     'mainAv',
     'startMainAv',
-    'remoteDevices',
+    'remoteDevice',
+    'remoteDevicesEmbedded',
+    'testbedMqtt',
   };
 
   static const Set<String> launchKeys = {
@@ -365,14 +404,22 @@ class GingaConfig {
     return merged;
   }
 
+  final GingafMode mode;
   String? app;
   final String mainAv;
   final bool ccws;
+  final String? ccwsUrl;
+  final String? discoveryUrl;
+  final int? port;
+  final int? ssdpPort;
+  final bool overlay;
   final bool startMainAv;
   final bool playground;
   final Bounds bounds;
   final List<int> breakpoints;
-  final List<String> remoteDevices;
+  final String? remoteDevice;
+  final List<String> remoteDevicesEmbedded;
+  final String? testbedMqtt;
   final Map<String, String> variables;
   final Users users;
   final StreamController<({String name, String value, String? userId})>
@@ -390,20 +437,31 @@ class GingaConfig {
   }
 
   GingaConfig({
+    this.mode = GingafMode.appWithCcws,
     this.app,
     this.ccws = false,
+    this.ccwsUrl,
+    this.discoveryUrl,
+    this.port,
+    this.ssdpPort,
+    this.overlay = false,
     this.startMainAv = false,
     this.playground = false,
     this.mainAv = defaultMainAv,
     this.bounds = defaultBounds,
     List<int>? breakpoints,
-    List<String>? remoteDevices,
+    String? remoteDevice,
+    List<String>? remoteDevicesEmbedded,
+    this.testbedMqtt,
     Map<String, String>? variables,
     Users? users,
-  })  : breakpoints =
+  })  : remoteDevice = (remoteDevice != null && remoteDevice.trim().isNotEmpty)
+            ? normalizeRemoteDeviceClass(remoteDevice)
+            : null,
+        breakpoints =
             breakpoints != null ? List<int>.from(breakpoints) : <int>[],
-        remoteDevices = remoteDevices != null
-            ? remoteDevices
+        remoteDevicesEmbedded = remoteDevicesEmbedded != null
+            ? remoteDevicesEmbedded
                 .map(normalizeRemoteDeviceClass)
                 .where((s) => s.isNotEmpty)
                 .toList()
@@ -415,14 +473,22 @@ class GingaConfig {
         users = users ?? Users();
 
   GingaConfig copyWith({
+    GingafMode? mode,
     String? app,
     String? mainAv,
     bool? ccws,
+    String? ccwsUrl,
+    String? discoveryUrl,
+    int? port,
+    int? ssdpPort,
+    bool? overlay,
     bool? startMainAv,
     bool? playground,
     Bounds? bounds,
     List<int>? breakpoints,
-    List<String>? remoteDevices,
+    String? remoteDevice,
+    List<String>? remoteDevicesEmbedded,
+    String? testbedMqtt,
     Map<String, String>? variables,
     Users? users,
   }) {
@@ -435,14 +501,23 @@ class GingaConfig {
           '${nextBounds.width.toInt()},${nextBounds.height.toInt()}';
     }
     return GingaConfig(
+      mode: mode ?? this.mode,
       app: app ?? this.app,
       mainAv: mainAv ?? this.mainAv,
       ccws: ccws ?? this.ccws,
+      ccwsUrl: ccwsUrl ?? this.ccwsUrl,
+      discoveryUrl: discoveryUrl ?? this.discoveryUrl,
+      port: port ?? this.port,
+      ssdpPort: ssdpPort ?? this.ssdpPort,
+      overlay: overlay ?? this.overlay,
       startMainAv: startMainAv ?? this.startMainAv,
       playground: playground ?? this.playground,
       bounds: nextBounds,
       breakpoints: breakpoints ?? this.breakpoints,
-      remoteDevices: remoteDevices ?? this.remoteDevices,
+      remoteDevice: remoteDevice ?? this.remoteDevice,
+      remoteDevicesEmbedded:
+          remoteDevicesEmbedded ?? this.remoteDevicesEmbedded,
+      testbedMqtt: testbedMqtt ?? this.testbedMqtt,
       variables: nextVars,
       users: users ?? this.users,
     );
@@ -614,6 +689,11 @@ class GingaConfig {
     final normalized = normalizeLayerMap(map);
     final base = defaults ?? GingaConfig();
 
+    final modeVal =
+        normalized.containsKey('mode') && normalized['mode'] != null
+            ? parseGingafMode(normalized['mode'])
+            : base.mode;
+
     final String? appVal;
     if (normalized.containsKey('app')) {
       final rawApp = normalized['app'];
@@ -623,6 +703,59 @@ class GingaConfig {
       appVal = rawApp as String?;
     } else {
       appVal = base.app;
+    }
+
+    final String? ccwsUrlVal;
+    if (normalized.containsKey('ccwsUrl')) {
+      final rawUrl = normalized['ccwsUrl'];
+      if (rawUrl != null && rawUrl is! String) {
+        throw FormatException("Invalid string value for 'ccwsUrl': $rawUrl");
+      }
+      final trimmed = (rawUrl as String?)?.trim();
+      ccwsUrlVal = (trimmed != null && trimmed.isNotEmpty) ? trimmed : null;
+    } else {
+      ccwsUrlVal = base.ccwsUrl;
+    }
+
+    final String? discoveryUrlVal;
+    if (normalized.containsKey('discoveryUrl')) {
+      final rawUrl = normalized['discoveryUrl'];
+      if (rawUrl != null && rawUrl is! String) {
+        throw FormatException(
+          "Invalid string value for 'discoveryUrl': $rawUrl",
+        );
+      }
+      final trimmed = (rawUrl as String?)?.trim();
+      discoveryUrlVal =
+          (trimmed != null && trimmed.isNotEmpty) ? trimmed : null;
+    } else {
+      discoveryUrlVal = base.discoveryUrl;
+    }
+
+    final int? portVal =
+        normalized.containsKey('port') && normalized['port'] != null
+            ? parsePort(normalized['port'], name: 'port')
+            : base.port;
+
+    final int? ssdpPortVal =
+        normalized.containsKey('ssdpPort') && normalized['ssdpPort'] != null
+            ? parsePort(normalized['ssdpPort'], name: 'ssdpPort')
+            : base.ssdpPort;
+
+    final String? remoteDeviceVal;
+    if (normalized.containsKey('remoteDevice')) {
+      final rawRd = normalized['remoteDevice'];
+      if (rawRd != null && rawRd is! String) {
+        throw FormatException(
+          "Invalid string value for 'remoteDevice': $rawRd",
+        );
+      }
+      final trimmed = (rawRd as String?)?.trim();
+      remoteDeviceVal = (trimmed != null && trimmed.isNotEmpty)
+          ? normalizeRemoteDeviceClass(trimmed)
+          : null;
+    } else {
+      remoteDeviceVal = base.remoteDevice;
     }
 
     final String mainAvVal;
@@ -637,6 +770,7 @@ class GingaConfig {
     }
 
     final ccwsVal = _parseRequiredBool(normalized, 'ccws', base.ccws);
+    final overlayVal = _parseRequiredBool(normalized, 'overlay', base.overlay);
     final startMainAvVal =
         _parseRequiredBool(normalized, 'startMainAv', base.startMainAv);
     final playgroundVal =
@@ -652,10 +786,37 @@ class GingaConfig {
         ? parseBreakpoints(normalized['breakpoints'])
         : List<int>.from(base.breakpoints);
 
-    final remoteDevicesVal = normalized.containsKey('remoteDevices') &&
-            normalized['remoteDevices'] != null
-        ? parseRemoteDevices(normalized['remoteDevices'])
-        : List<String>.from(base.remoteDevices);
+    final remoteDevicesEmbeddedVal =
+        normalized.containsKey('remoteDevicesEmbedded') &&
+                normalized['remoteDevicesEmbedded'] != null
+            ? parseRemoteDevices(normalized['remoteDevicesEmbedded'])
+            : List<String>.from(base.remoteDevicesEmbedded);
+
+    final String? testbedMqttVal;
+    if (normalized.containsKey('testbedMqtt')) {
+      final rawMqtt = normalized['testbedMqtt'];
+      if (rawMqtt == null) {
+        testbedMqttVal = null;
+      } else if (rawMqtt is bool) {
+        testbedMqttVal = rawMqtt ? defaultTestbedMqttUrl : null;
+      } else if (rawMqtt is String) {
+        final trimmed = rawMqtt.trim();
+        final asBool = parseBoolFlag(trimmed);
+        if (trimmed.isEmpty || asBool == false) {
+          testbedMqttVal = null;
+        } else if (asBool == true) {
+          testbedMqttVal = defaultTestbedMqttUrl;
+        } else {
+          testbedMqttVal = trimmed;
+        }
+      } else {
+        throw FormatException(
+          "Invalid value for 'testbedMqtt': $rawMqtt",
+        );
+      }
+    } else {
+      testbedMqttVal = base.testbedMqtt;
+    }
 
     final envVars = Map<String, String>.from(
       defaults != null ? base.variables : defaultVariablesForBounds(boundsVal),
@@ -682,14 +843,22 @@ class GingaConfig {
             : base.users;
 
     return GingaConfig(
+      mode: modeVal,
       app: appVal,
       mainAv: mainAvVal,
       ccws: ccwsVal,
+      ccwsUrl: ccwsUrlVal,
+      discoveryUrl: discoveryUrlVal,
+      port: portVal,
+      ssdpPort: ssdpPortVal,
+      overlay: overlayVal,
       startMainAv: startMainAvVal,
       playground: playgroundVal,
       bounds: boundsVal,
       breakpoints: breakpointsVal,
-      remoteDevices: remoteDevicesVal,
+      remoteDevice: remoteDeviceVal,
+      remoteDevicesEmbedded: remoteDevicesEmbeddedVal,
+      testbedMqtt: testbedMqttVal,
       variables: envVars,
       users: usersVal,
     );
@@ -738,9 +907,16 @@ class GingaConfig {
   Map<String, dynamic> toJsonMap({bool includeDefaults = false}) {
     final customVars = _customVariables;
     return <String, dynamic>{
+      if (includeDefaults || mode != GingafMode.appWithCcws) 'mode': mode.name,
       if (app != null && app!.isNotEmpty) 'app': app,
       if (includeDefaults || playground) 'playground': playground,
       if (includeDefaults || ccws) 'ccws': ccws,
+      if (ccwsUrl != null && ccwsUrl!.isNotEmpty) 'ccwsUrl': ccwsUrl,
+      if (discoveryUrl != null && discoveryUrl!.isNotEmpty)
+        'discoveryUrl': discoveryUrl,
+      if (port != null) 'port': port,
+      if (ssdpPort != null) 'ssdpPort': ssdpPort,
+      if (includeDefaults || overlay) 'overlay': overlay,
       if (includeDefaults || startMainAv) 'startMainAv': startMainAv,
       if (includeDefaults || mainAv != defaultMainAv) 'mainAv': mainAv,
       if (includeDefaults || bounds != defaultBounds)
@@ -752,8 +928,12 @@ class GingaConfig {
         },
       if (includeDefaults || breakpoints.isNotEmpty)
         'breakpoints': List<int>.from(breakpoints),
-      if (includeDefaults || remoteDevices.isNotEmpty)
-        'remoteDevices': List<String>.from(remoteDevices),
+      if (remoteDevice != null && remoteDevice!.isNotEmpty)
+        'remoteDevice': remoteDevice,
+      if (includeDefaults || remoteDevicesEmbedded.isNotEmpty)
+        'remoteDevicesEmbedded': List<String>.from(remoteDevicesEmbedded),
+      if (testbedMqtt != null && testbedMqtt!.isNotEmpty)
+        'testbedMqtt': testbedMqtt,
       if (includeDefaults)
         'variables': Map<String, String>.from(variables)
       else if (customVars.isNotEmpty)
@@ -771,103 +951,29 @@ class GingaConfig {
   }
 
   List<String> toCliArgs({String? configPath}) {
-    final out = <String>[];
     if (configPath != null && configPath.isNotEmpty) {
-      out.add('--config=$configPath');
+      return [configPath];
     }
-    if (app != null && app!.isNotEmpty) {
-      out.add('--app=$app');
+    final map = toJsonMap();
+    if (map.isEmpty) return const [];
+    if (map.length == 1 && map.containsKey('app')) {
+      return [map['app'].toString()];
     }
-    if (playground) {
-      out.add('--playground=true');
-    }
-    if (ccws) {
-      out.add('--ccws=true');
-    }
-    if (startMainAv) {
-      out.add('--startMainAv=true');
-    }
-    if (mainAv != defaultMainAv) {
-      out.add('--mainAv=$mainAv');
-    }
-    if (bounds != defaultBounds) {
-      out.add('--bounds=${formatBounds(bounds)}');
-    }
-    if (breakpoints.isNotEmpty) {
-      out.add('--breakpoints=${breakpoints.join(',')}');
-    }
-    if (remoteDevices.isNotEmpty) {
-      out.add('--remoteDevices=${remoteDevices.join(',')}');
-    }
-    for (final entry in _customVariables.entries) {
-      out.add('-D${entry.key}=${entry.value}');
-    }
-    if (users.isNotEmpty) {
-      out.add('--users=${jsonEncode(_usersToJsonList())}');
-    }
-    return out;
+    return [jsonEncode(map)];
   }
 
   Map<String, String> toQueryParameters({String? configPath}) {
-    final out = <String, String>{};
     if (configPath != null && configPath.isNotEmpty) {
-      out['config'] = configPath;
+      return {'config': configPath};
     }
-    if (app != null && app!.isNotEmpty) {
-      out['app'] = app!;
+    final map = toJsonMap();
+    if (map.isEmpty) return const {};
+    if (map.length == 1 && map.containsKey('app')) {
+      return {'app': map['app'].toString()};
     }
-    if (playground) {
-      out['playground'] = 'true';
-    }
-    if (ccws) {
-      out['ccws'] = 'true';
-    }
-    if (startMainAv) {
-      out['startMainAv'] = 'true';
-    }
-    if (mainAv != defaultMainAv) {
-      out['mainAv'] = mainAv;
-    }
-    if (bounds != defaultBounds) {
-      out['bounds'] = formatBounds(bounds);
-    }
-    if (breakpoints.isNotEmpty) {
-      out['breakpoints'] = breakpoints.join(',');
-    }
-    if (remoteDevices.isNotEmpty) {
-      out['remoteDevices'] = remoteDevices.join(',');
-    }
-    final extraVars = <String, String>{};
-    for (final entry in _customVariables.entries) {
-      if (supportedGroups.any((g) => entry.key.startsWith(g))) {
-        out[entry.key] = entry.value;
-      } else {
-        extraVars[entry.key] = entry.value;
-      }
-    }
-    if (extraVars.isNotEmpty) {
-      out['variables'] = jsonEncode(extraVars);
-    }
-    if (users.isNotEmpty) {
-      out['users'] = jsonEncode(_usersToJsonList());
-    }
-    return out;
+    return {'config': jsonEncode(map)};
   }
 
   @override
-  String toString() {
-    final parts = <String>[
-      'app: $app',
-      if (mainAv.isNotEmpty && mainAv != defaultMainAv) 'mainAv: $mainAv',
-      'ccws: $ccws',
-      'startMainAv: $startMainAv',
-      if (playground) 'playground: true',
-      if (bounds != defaultBounds) 'bounds: ${formatBounds(bounds)}',
-      if (breakpoints.isNotEmpty) 'breakpoints: $breakpoints',
-      if (remoteDevices.isNotEmpty) 'remoteDevices: $remoteDevices',
-      'variables: $variables',
-      if (users.isNotEmpty) 'users: $users',
-    ];
-    return 'GingaConfig(${parts.join(', ')})';
-  }
+  String toString() => 'GingaConfig(${toJson()})';
 }
