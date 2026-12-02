@@ -12,11 +12,41 @@
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
+  gboolean headless_mode;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
+static gboolean detect_headless_mode(gchar** args) {
+  if (args == nullptr) return FALSE;
+  for (gchar** a = args; *a != nullptr; ++a) {
+    std::string arg(*a);
+    if (arg == "--print-config") {
+      return TRUE;
+    }
+    if (arg == "-c" || arg == "--config") {
+      if (*(a + 1) != nullptr && isHeadlessConfigToken(*(a + 1))) {
+        return TRUE;
+      }
+      continue;
+    }
+    if (arg.rfind("--config=", 0) == 0) {
+      if (isHeadlessConfigToken(arg.substr(9))) return TRUE;
+      continue;
+    }
+    if (arg.rfind("-c=", 0) == 0) {
+      if (isHeadlessConfigToken(arg.substr(3))) return TRUE;
+      continue;
+    }
+    if (!arg.empty() && arg[0] != '-' && isHeadlessConfigToken(arg)) {
+      return TRUE;
+    }
+  }
+  return FALSE;
+}
+
 static void first_frame_cb(MyApplication* self, FlView* view) {
+  if (self->headless_mode) return;
   GtkWindow* window = GTK_WINDOW(gtk_widget_get_toplevel(GTK_WIDGET(view)));
   gtk_widget_show_all(GTK_WIDGET(window));
   gtk_window_deiconify(window);
@@ -225,8 +255,25 @@ static void my_application_activate(GApplication* application) {
 #endif
 
   GtkWidget* wsl_vbox = nullptr;
+  gchar* window_title = g_strdup("gingaf");
+  if (self->dart_entrypoint_arguments != nullptr) {
+    for (gchar** a = self->dart_entrypoint_arguments; *a != nullptr; ++a) {
+      if (g_str_has_prefix(*a, "--remoteDevice=")) {
+        g_free(window_title);
+        window_title = g_strdup_printf("gingaf [%s]",
+                                       *a + strlen("--remoteDevice="));
+        break;
+      }
+      if (g_str_has_prefix(*a, "--remoteDevices=")) {
+        g_free(window_title);
+        window_title = g_strdup_printf("gingaf [%s]",
+                                       *a + strlen("--remoteDevices="));
+        break;
+      }
+    }
+  }
   if (is_wsl) {
-    gtk_window_set_title(window, "gingaf");
+    gtk_window_set_title(window, window_title);
     gtk_window_set_decorated(window, FALSE);
     wsl_vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     GtkWidget* event_box = gtk_event_box_new();
@@ -236,7 +283,7 @@ static void my_application_activate(GApplication* application) {
                      G_CALLBACK(wsl_header_button_press_cb), window);
 
     GtkHeaderBar* header_bar = GTK_HEADER_BAR(gtk_header_bar_new());
-    gtk_header_bar_set_title(header_bar, "gingaf");
+    gtk_header_bar_set_title(header_bar, window_title);
     gtk_header_bar_set_show_close_button(header_bar, FALSE);
 
     GtkWidget* btn_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
@@ -262,22 +309,33 @@ static void my_application_activate(GApplication* application) {
   } else if (use_header_bar) {
     GtkHeaderBar* header_bar = GTK_HEADER_BAR(gtk_header_bar_new());
     gtk_widget_show(GTK_WIDGET(header_bar));
-    gtk_header_bar_set_title(header_bar, "gingaf");
+    gtk_header_bar_set_title(header_bar, window_title);
     gtk_header_bar_set_show_close_button(header_bar, TRUE);
     gtk_header_bar_set_decoration_layout(header_bar,
                                          ":minimize,maximize,close");
     gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
     gtk_window_set_decorated(window, TRUE);
   } else {
-    gtk_window_set_title(window, "gingaf");
+    gtk_window_set_title(window, window_title);
     gtk_window_set_decorated(window, TRUE);
   }
+  g_free(window_title);
 
   gint sw = 1920;
   gint sh = 1080;
   get_screen_dimensions(window, &sw, &sh);
   int default_w = MIN(1280, sw - 60);
   int default_h = MIN(720, sh - 100);
+  if (self->dart_entrypoint_arguments != nullptr) {
+    for (gchar** a = self->dart_entrypoint_arguments; *a != nullptr; ++a) {
+      if (g_str_has_prefix(*a, "--remoteDevice") ||
+          g_strcmp0(*a, "--mode=remoteDevice") == 0) {
+        default_w = MIN(640, sw - 60);
+        default_h = MIN(380, sh - 100);
+        break;
+      }
+    }
+  }
 
   gtk_window_set_default_size(window, default_w, default_h);
   gtk_window_set_resizable(window, TRUE);
@@ -297,8 +355,10 @@ static void my_application_activate(GApplication* application) {
     gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));
   }
 
-  g_signal_connect_swapped(view, "first-frame", G_CALLBACK(first_frame_cb),
-                           self);
+  if (!self->headless_mode) {
+    g_signal_connect_swapped(view, "first-frame", G_CALLBACK(first_frame_cb),
+                             self);
+  }
   gtk_widget_realize(GTK_WIDGET(view));
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
@@ -311,9 +371,11 @@ static void my_application_activate(GApplication* application) {
   fl_method_channel_set_method_call_handler(window_channel, window_method_call_cb,
                                             window, nullptr);
 
-  gtk_widget_grab_focus(GTK_WIDGET(view));
-  gtk_widget_show_all(GTK_WIDGET(window));
-  gtk_window_present(window);
+  if (!self->headless_mode) {
+    gtk_widget_grab_focus(GTK_WIDGET(view));
+    gtk_widget_show_all(GTK_WIDGET(window));
+    gtk_window_present(window);
+  }
 }
 
 // Implements GApplication::local_command_line.
@@ -331,23 +393,18 @@ static gboolean my_application_local_command_line(GApplication* application,
   }
 
   gboolean has_args = (*arguments != nullptr && *(*arguments + 1) != nullptr);
-  gboolean has_env = FALSE;
-  for (const char* env_name : kGingaLaunchEnvVars) {
-    const gchar* env_val = g_getenv(env_name);
-    if (env_val != nullptr && *env_val != '\0') {
-      has_env = TRUE;
-      break;
-    }
-  }
+  const gchar* flutter_switches = g_getenv("FLUTTER_ENGINE_SWITCHES");
+  gboolean has_flutter_run =
+      (flutter_switches != nullptr && *flutter_switches != '\0');
 
-  if (!has_args && !has_env) {
+  if (!has_args && !has_flutter_run) {
     g_printerr("%s", kUsageMessage);
     *exit_status = 1;
     return TRUE;
   }
 
-  // Strip out the first argument as it is the binary name.
   self->dart_entrypoint_arguments = g_strdupv(*arguments + 1);
+  self->headless_mode = detect_headless_mode(self->dart_entrypoint_arguments);
 
   g_autoptr(GError) error = nullptr;
   if (!g_application_register(application, nullptr, &error)) {

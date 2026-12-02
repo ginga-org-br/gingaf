@@ -30,32 +30,63 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     }
   }
 
-  bool has_env = false;
-  for (const char* env_name : kGingaLaunchEnvVars) {
-    const char* env_val = std::getenv(env_name);
-    if (env_val != nullptr && env_val[0] != '\0') {
-      has_env = true;
-      break;
-    }
-  }
+  const char* flutter_switches = std::getenv("FLUTTER_ENGINE_SWITCHES");
+  bool has_flutter_run =
+      (flutter_switches != nullptr && flutter_switches[0] != '\0');
 
-  if (command_line_arguments.empty() && !has_env) {
+  if (command_line_arguments.empty() && !has_flutter_run) {
     std::cerr << kUsageMessage << std::endl;
     ::CoUninitialize();
     return EXIT_FAILURE;
+  }
+
+  bool headless = false;
+  for (size_t i = 0; i < command_line_arguments.size(); ++i) {
+    const auto& arg = command_line_arguments[i];
+    if (arg == "--print-config") {
+      headless = true;
+      break;
+    }
+    if ((arg == "-c" || arg == "--config") &&
+        i + 1 < command_line_arguments.size()) {
+      if (isHeadlessConfigToken(command_line_arguments[i + 1])) {
+        headless = true;
+        break;
+      }
+      continue;
+    }
+    if (arg.rfind("--config=", 0) == 0) {
+      if (isHeadlessConfigToken(arg.substr(9))) {
+        headless = true;
+        break;
+      }
+      continue;
+    }
+    if (arg.rfind("-c=", 0) == 0) {
+      if (isHeadlessConfigToken(arg.substr(3))) {
+        headless = true;
+        break;
+      }
+      continue;
+    }
+    if (!arg.empty() && arg[0] != '-' && isHeadlessConfigToken(arg)) {
+      headless = true;
+      break;
+    }
   }
 
   flutter::DartProject project(L"data");
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
-  FlutterWindow window(project);
+  FlutterWindow window(project, headless);
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 720);
   if (!window.Create(L"gingaf", origin, size)) {
     return EXIT_FAILURE;
   }
-  if (show_command == SW_SHOWMAXIMIZED || show_command == SW_MAXIMIZE) {
+  if (!headless &&
+      (show_command == SW_SHOWMAXIMIZED || show_command == SW_MAXIMIZE)) {
     ShowWindow(window.GetHandle(), SW_MAXIMIZE);
   }
   window.SetQuitOnClose(true);
