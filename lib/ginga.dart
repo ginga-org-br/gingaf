@@ -13,6 +13,7 @@ import 'package:ginga_appui/html_widget.dart' as html;
 import 'package:ginga_appui/main_av_widget.dart';
 import 'package:ginga_appui/ncl_widget.dart' as ncl;
 import 'package:playground/playground.dart';
+import 'package:testbed_mqtt/testbed_mqtt.dart';
 
 import 'menu/settings_menu.dart';
 import 'menu/users_menu.dart';
@@ -70,10 +71,8 @@ class GingaState extends State<Ginga> {
   Widget? nclApp;
   String? _mainAppContent;
   final List<_PlaygroundCompanionInstance> _companions = [];
-  final List<Process> _spawnedCompanionProcesses = [];
   int _nextCompanionSeq = 1;
-  int get runningCompanionCount =>
-      _companions.length + _spawnedCompanionProcesses.length;
+  int get runningCompanionCount => _companions.length;
   bool _isExiting = false;
   bool get isExiting => _isExiting;
   bool _isRunning = true;
@@ -97,9 +96,12 @@ class GingaState extends State<Ginga> {
   final GlobalKey<SettingsMenuState> _settingsMenuKey =
       GlobalKey<SettingsMenuState>();
   void Function()? _detachTv30Testbed;
+  CcwsTestbedMqttBridge? _testbedMqttBridge;
+
+  bool get _isOverlay => _gingacc.config.overlay || isTv30Testbed();
 
   void _ensureMainAvMounted() {
-    if (mainAVWidget == null && !isTv30Testbed()) {
+    if (mainAVWidget == null && !_isOverlay) {
       setState(() {
         mainAVWidget = MainAVWidget(
           key: _mainAvKey,
@@ -119,7 +121,7 @@ class GingaState extends State<Ginga> {
         _gingacc.config.app = 'main.ncl';
       }
     }
-    final isOverlay = isTv30Testbed();
+    final isOverlay = _isOverlay;
     if (catalogExamplesBaseUrl == defaultCatalogExamplesBaseUrl) {
       if (kIsWeb) {
         final host = Uri.base.host.toLowerCase();
@@ -147,12 +149,7 @@ class GingaState extends State<Ginga> {
       }
     }
 
-    if (_gingacc.config.ccws) {
-      _gingacc.ccws.start(
-        enableSsdp:
-            !kIsWeb && !Platform.environment.containsKey('FLUTTER_TEST'),
-      );
-    }
+    _startCcwsForCurrentMode();
     HardwareKeyboard.instance.addHandler(_handleKeyPress);
 
     if (kIsWeb && isOverlay) {
@@ -182,6 +179,38 @@ class GingaState extends State<Ginga> {
     }
   }
 
+  void _startCcwsForCurrentMode() {
+    if (_gingacc.isRemoteMirror) {
+      _gingacc.startMirrorSync();
+      if (kIsWeb && _gingacc.config.ccws) {
+        _gingacc.ccws.start(enableSsdp: false);
+      }
+      return;
+    }
+    if (_gingacc.gingafMode != GingafMode.appWithCcws) return;
+    final inFlutterTest = !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
+    final hasEmbeddedOnly = _gingacc.config.remoteDevicesEmbedded.isNotEmpty &&
+        !_gingacc.config.ccws;
+    if (hasEmbeddedOnly) return;
+    final shouldStart = _gingacc.config.ccws || !inFlutterTest;
+    if (shouldStart) {
+      _gingacc.ccws.start(
+        port: _gingacc.config.port,
+        ssdpPort: _gingacc.config.ssdpPort,
+        enableSsdp: !kIsWeb && !inFlutterTest,
+      );
+      final mqttUrl = _gingacc.config.testbedMqtt;
+      if (!kIsWeb && mqttUrl != null && mqttUrl.isNotEmpty) {
+        _testbedMqttBridge?.stop();
+        _testbedMqttBridge = CcwsTestbedMqttBridge(
+          gingacc: _gingacc,
+          brokerUrl: mqttUrl,
+        );
+        unawaited(_testbedMqttBridge!.start());
+      }
+    }
+  }
+
   Future<void> _autoResizeWindow() async {
     if (!kIsWeb &&
         (Platform.isLinux || Platform.isWindows || Platform.isMacOS)) {
@@ -194,15 +223,21 @@ class GingaState extends State<Ginga> {
     }
   }
 
+  List<String> _resolveRequestedEmbeddedDevices(String? appSrc) {
+    if (_gingacc.config.remoteDevicesEmbedded.isNotEmpty) {
+      return _gingacc.config.remoteDevicesEmbedded;
+    }
+    return extractRemoteDevicesEmbeddedFromSrc(appSrc);
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (!_initialized) {
       _initialized = true;
       _autoResizeWindow();
-      final requestedRemoteDevices = _gingacc.config.remoteDevices.isNotEmpty
-          ? _gingacc.config.remoteDevices
-          : extractRemoteDevicesFromSrc(_gingacc.config.app);
+      final requestedRemoteDevices =
+          _resolveRequestedEmbeddedDevices(_gingacc.config.app);
       if (requestedRemoteDevices.isNotEmpty) {
         unawaited(_initializeStartup(requestedRemoteDevices));
       } else if (_gingacc.config.playground) {
@@ -230,6 +265,11 @@ class GingaState extends State<Ginga> {
       final normalizedClass = normalizeRemoteDeviceClass(rawClass);
       if (normalizedClass.isEmpty) continue;
       await _addRemoteDeviceFromPlayground(normalizedClass);
+    }
+    if (!mounted) return;
+    if (_gingacc.isRemoteMirror) {
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      await _gingacc.pullPrimaryEvents();
     }
     if (!mounted) return;
     if (_gingacc.config.playground) {
@@ -287,6 +327,7 @@ class GingaState extends State<Ginga> {
       final content = (_gingacc.config.playground || widget.content != null)
           ? (_mainAppContent ?? widget.content)
           : null;
+      final recoverFromCc = _gingacc.isRemoteMirror;
 
       void onBreakpointHit(Object? media, Object? action, int line) {
         if (!_isPaused) {
@@ -322,6 +363,7 @@ class GingaState extends State<Ginga> {
                 gingacc: _gingacc,
                 mainAvKey: _mainAvKey,
                 onRequestMainAv: _ensureMainAvMounted,
+                recoverFromGingaCC: recoverFromCc,
                 onBreakpointHit: onBreakpointHit,
               )
             : ncl.NclWidget(
@@ -330,6 +372,7 @@ class GingaState extends State<Ginga> {
                 gingacc: _gingacc,
                 mainAvKey: _mainAvKey,
                 onRequestMainAv: _ensureMainAvMounted,
+                recoverFromGingaCC: recoverFromCc,
                 onBreakpointHit: onBreakpointHit,
               );
       }
@@ -347,12 +390,7 @@ class GingaState extends State<Ginga> {
       mainAVWidget = null;
     });
     _stopServices();
-    if (_gingacc.config.ccws) {
-      _gingacc.ccws.start(
-        enableSsdp:
-            !kIsWeb && !Platform.environment.containsKey('FLUTTER_TEST'),
-      );
-    }
+    _startCcwsForCurrentMode();
     _nclAppKey = GlobalKey<ncl.NclWidgetState>();
     _mainAvKey = GlobalKey<MainAVWidgetState>();
     if (_gingacc.config.startMainAv) {
@@ -463,7 +501,7 @@ class GingaState extends State<Ginga> {
   Future<void> _runFromPlayground() async {
     final appSrc =
         _gingacc.config.app ?? _playgroundKey.currentState?.activeFilePath;
-    final srcDevices = extractRemoteDevicesFromSrc(appSrc);
+    final srcDevices = extractRemoteDevicesEmbeddedFromSrc(appSrc);
     if (srcDevices.isNotEmpty) {
       await _ensureRemoteDevicesOpened(srcDevices);
     }
@@ -475,45 +513,26 @@ class GingaState extends State<Ginga> {
     _restart();
   }
 
-  Future<void> _addRemoteDeviceFromPlayground(String deviceClass) async {
-    if (!kIsWeb &&
-        !Platform.environment.containsKey('FLUTTER_TEST') &&
-        (Platform.isLinux || Platform.isWindows || Platform.isMacOS)) {
-      try {
-        await _gingacc.ccws.start(enableSsdp: true);
-        final proc = await Process.start(
-          Platform.resolvedExecutable,
-          ['--remoteDevices=$deviceClass'],
-          workingDirectory: Directory.current.path,
-        );
-        _spawnedCompanionProcesses.add(proc);
-        unawaited(
-          proc.exitCode.then((_) {
-            _spawnedCompanionProcesses.remove(proc);
-          }),
-        );
-        return;
-      } catch (e) {
-        _logger.warning('Failed to spawn standalone remote device window: $e');
-      }
+  List<String> _embeddedSupportedTypesForClass(String deviceClass) {
+    if (deviceClass.startsWith('ncl-')) {
+      return const [
+        'application/x-ncl360',
+        'application/x-ginga-ncl',
+      ];
     }
+    if (deviceClass.startsWith('html-')) {
+      return const [
+        'text/html',
+      ];
+    }
+    return defaultRemoteDeviceSupportedTypes;
+  }
 
+  Future<void> _addRemoteDeviceFromPlayground(String deviceClass) async {
+    final normalizedClass = normalizeRemoteDeviceClass(deviceClass);
     final companionId = 'companion_${_nextCompanionSeq++}';
     final playerKey = GlobalKey<RemoteDevicePlayerWidgetState>();
-    final supportedTypes = deviceClass == 'ncl-360-vr'
-        ? const [
-            'application/x-ncl360',
-            'application/x-ncl-360',
-          ]
-        : const [
-            'text/html',
-            'application/x-vlibras-gloss',
-            'application/ttml+xml',
-            'text/srt',
-            'audio/mpeg',
-            'application/x-ginga-NCL',
-            'text/plain',
-          ];
+    final supportedTypes = _embeddedSupportedTypesForClass(normalizedClass);
 
     final editorFiles = _gingacc.config.playground
         ? _playgroundKey.currentState?.allFileContents
@@ -528,9 +547,11 @@ class GingaState extends State<Ginga> {
     final companionWidget = RemoteDevicePlayerWidget(
       key: playerKey,
       gingacc: _gingacc,
-      deviceClass: deviceClass,
+      deviceClass: normalizedClass,
       supportedTypes: supportedTypes,
       virtualFiles: virtualFiles,
+      useSsdpDiscovery: false,
+      useRealWebSocket: false,
     );
 
     if (!mounted) return;
@@ -538,8 +559,8 @@ class GingaState extends State<Ginga> {
       _companions.add(
         _PlaygroundCompanionInstance(
           id: companionId,
-          label: 'Remote Device class_id=$deviceClass',
-          deviceClass: deviceClass,
+          label: 'Remote Device class_id=$normalizedClass',
+          deviceClass: normalizedClass,
           playerKey: playerKey,
           widget: companionWidget,
         ),
@@ -692,7 +713,7 @@ class GingaState extends State<Ginga> {
           closeUsersOverlay();
           return true;
         }
-        if ((kIsWeb && !isTv30Testbed()) || _gingacc.config.playground) {
+        if ((kIsWeb && !_isOverlay) || _gingacc.config.playground) {
           return false;
         }
         _logger.info('Captured ESC in Window, stopping app and mainAV.');
@@ -775,20 +796,21 @@ class GingaState extends State<Ginga> {
   }
 
   void _stopServices() {
-    _gingacc.ccws.stop();
-  }
-
-  void _stopSpawnedCompanionProcesses() {
-    for (final proc in _spawnedCompanionProcesses) {
-      try {
-        proc.kill();
-      } catch (_) {}
+    _gingacc.stopMirrorSync();
+    final bridge = _testbedMqttBridge;
+    _testbedMqttBridge = null;
+    if (bridge != null) {
+      unawaited(bridge.stop());
     }
-    _spawnedCompanionProcesses.clear();
+    _gingacc.ccws.stop();
   }
 
   Future<void> _cleanup() async {
     if (_isExiting) return;
+    _nclAppKey.currentState?.nclDocument?.stop();
+    if (_gingacc.isRemoteMirror) {
+      await _gingacc.flushMirrorQueue();
+    }
     setState(() {
       _isExiting = true;
       _isRunning = false;
@@ -797,7 +819,6 @@ class GingaState extends State<Ginga> {
       mainAVWidget = null;
       _companions.clear();
     });
-    _stopSpawnedCompanionProcesses();
     _gingacc.clearRemoteDevices();
     _stopServices();
     if (!kIsWeb && !Platform.environment.containsKey('FLUTTER_TEST')) {
@@ -811,7 +832,6 @@ class GingaState extends State<Ginga> {
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_handleKeyPress);
     _detachTv30Testbed?.call();
-    _stopSpawnedCompanionProcesses();
     _gingacc.clearRemoteDevices();
     _stopServices();
     super.dispose();
@@ -851,7 +871,7 @@ class GingaState extends State<Ginga> {
       _isPlayerCatalogOpen = false;
       _selectedPlayerCatalogExample = mainFile;
     });
-    final srcDevices = extractRemoteDevicesFromSrc(mainFile);
+    final srcDevices = extractRemoteDevicesEmbeddedFromSrc(mainFile);
     if (srcDevices.isNotEmpty) {
       await _ensureRemoteDevicesOpened(srcDevices);
     }
@@ -1129,10 +1149,10 @@ class GingaState extends State<Ginga> {
                           ),
                         ),
                         PopupMenuItem<String>(
-                          key: Key('add_remote_device_accessibility'),
-                          value: 'accessibility',
+                          key: Key('add_remote_device_html_accessibility'),
+                          value: 'html-accessibility',
                           child: Text(
-                            'Remote Device: accessibility (HTML5)',
+                            'Remote Device: html-accessibility (HTML5)',
                             style: TextStyle(
                               color: Color(0xFFD4D4D4),
                               fontSize: 12,
@@ -1394,7 +1414,7 @@ class GingaState extends State<Ginga> {
       );
     }
 
-    final isOverlay = isTv30Testbed();
+    final isOverlay = _isOverlay;
     final planeBounds = _gingacc.config.bounds;
     final planeWidth = planeBounds.width > 0 ? planeBounds.width : 1280.0;
     final planeHeight = planeBounds.height > 0 ? planeBounds.height : 720.0;
@@ -1537,7 +1557,7 @@ class GingaState extends State<Ginga> {
 
   @override
   Widget build(BuildContext context) {
-    final isOverlay = isTv30Testbed();
+    final isOverlay = _isOverlay;
     return MaterialApp(
       title: 'gingaf',
       themeMode: ThemeMode.light,
@@ -1605,7 +1625,7 @@ class GingaState extends State<Ginga> {
                                                   onCatalogExampleSelected:
                                                       (selectedFile) async {
                                                     final srcDevices =
-                                                        extractRemoteDevicesFromSrc(
+                                                        extractRemoteDevicesEmbeddedFromSrc(
                                                             selectedFile);
                                                     if (srcDevices.isNotEmpty) {
                                                       await _ensureRemoteDevicesOpened(

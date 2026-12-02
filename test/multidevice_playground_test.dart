@@ -63,17 +63,17 @@ void main() {
 
     await tester.tap(find.byKey(const Key('monaco_add_remote_device_button')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('add_remote_device_accessibility')));
+    await tester.tap(find.byKey(const Key('add_remote_device_html_accessibility')));
     await tester.pumpAndSettle();
 
     expect(cc.getRemoteDevicesByClass('ncl-360-vr').length, 1);
-    expect(cc.getRemoteDevicesByClass('accessibility').length, 1);
+    expect(cc.getRemoteDevicesByClass('html-accessibility').length, 1);
     expect(
       find.byKey(const Key('remote_device_idle_ncl-360-vr')),
       findsOneWidget,
     );
     expect(
-      find.byKey(const Key('remote_device_idle_accessibility')),
+      find.byKey(const Key('remote_device_idle_html-accessibility')),
       findsOneWidget,
     );
     expect(
@@ -102,7 +102,7 @@ void main() {
     final nclState = tester.state<NclWidgetState>(find.byType(NclWidget));
     final mainDoc = nclState.nclDocument!;
     expect(mainDoc.getSystemVariable('ncl-360-vr.devNumber'), '1');
-    expect(mainDoc.getSystemVariable('accessibility.devNumber'), '1');
+    expect(mainDoc.getSystemVariable('html-accessibility.devNumber'), '1');
 
     final remoteStates = tester
         .stateList<RemoteDevicePlayerWidgetState>(
@@ -113,8 +113,8 @@ void main() {
 
     final vr360Remote =
         remoteStates.firstWhere((s) => s.widget.deviceClass == 'ncl-360-vr');
-    final vlibrasRemote =
-        remoteStates.firstWhere((s) => s.widget.deviceClass == 'accessibility');
+    final vlibrasRemote = remoteStates
+        .firstWhere((s) => s.widget.deviceClass == 'html-accessibility');
 
     expect(cc.ccws.ssdpServer, isNull);
     expect(vr360Remote.widget.useSsdpDiscovery, isFalse);
@@ -226,11 +226,11 @@ void main() {
 
     expect(find.byKey(const Key('playground_companions_pane')), findsNothing);
     expect(cc.getRemoteDevicesByClass('ncl-360-vr'), isEmpty);
-    expect(cc.getRemoteDevicesByClass('accessibility'), isEmpty);
+    expect(cc.getRemoteDevicesByClass('html-accessibility'), isEmpty);
   });
 
   testWidgets(
-      'GingaConfig remoteDevices (?remoteDevices=ncl-360-vr,accessibility) opens remote devices first before starting main application',
+      'GingaConfig remoteDevicesEmbedded (?remoteDevicesEmbedded=ncl-360-vr,html-accessibility) opens embedded views without starting CCWS',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(1440, 900);
     tester.view.devicePixelRatio = 1.0;
@@ -241,8 +241,8 @@ void main() {
     cc.config = GingaConfig(
       app: 'examples/multidevice/multidevice_vlibras_vr360.ncl',
       playground: false,
-      ccws: true,
-      remoteDevices: const ['ncl-360-vr', 'accessibility'],
+      ccws: false,
+      remoteDevicesEmbedded: const ['ncl-360-vr', 'html-accessibility'],
     );
     addTearDown(() async {
       cc.clearRemoteDevices();
@@ -256,9 +256,11 @@ void main() {
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
+    await tester.pump();
 
+    expect(cc.ccws.isRunning, isFalse);
     expect(cc.getRemoteDevicesByClass('ncl-360-vr').length, 1);
-    expect(cc.getRemoteDevicesByClass('accessibility').length, 1);
+    expect(cc.getRemoteDevicesByClass('html-accessibility').length, 1);
     expect(find.byType(NclWidget), findsOneWidget);
     expect(find.byType(Scene360Widget), findsOneWidget);
     expect(find.byType(HtmlWidget), findsOneWidget);

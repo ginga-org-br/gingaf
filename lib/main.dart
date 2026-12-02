@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -7,6 +8,7 @@ import 'package:gingacc/gingacc.dart';
 import 'package:logging/logging.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:plugins/plugins_registry.dart';
+import 'package:testbed_mqtt/testbed_mqtt.dart';
 import 'package:video_player_media_kit/video_player_media_kit.dart';
 
 import 'args.dart';
@@ -16,15 +18,85 @@ export 'args.dart';
 
 final _logger = Logger('ginga');
 
-void main(List<String> args) async {
-  WidgetsFlutterBinding.ensureInitialized();
-  if (!kIsWeb && (Platform.isWindows || Platform.isLinux)) {
-    VideoPlayerMediaKit.ensureInitialized(
-      windows: Platform.isWindows,
-      linux: Platform.isLinux,
+Future<void> _runHeadlessCcwsOnly(GingaConfig cfg) async {
+  final port = cfg.port ?? ccwsDefaultPort;
+  final ssdpPort = cfg.ssdpPort ?? ssdpDefaultPort;
+  final gingacc = GingaCC(
+    gingafMode: GingafMode.ccwsOnly,
+    ccwsUrl: 'http://localhost:$port',
+    config: cfg,
+  );
+  await gingacc.ccws.start(
+    port: port,
+    ssdpPort: ssdpPort,
+    enableSsdp: true,
+  );
+  CcwsTestbedMqttBridge? mqttBridge;
+  if (cfg.testbedMqtt != null && cfg.testbedMqtt!.isNotEmpty) {
+    mqttBridge = CcwsTestbedMqttBridge(
+      gingacc: gingacc,
+      brokerUrl: cfg.testbedMqtt,
     );
+    await mqttBridge.start();
+  }
+  final mqttStatus = (cfg.testbedMqtt != null && cfg.testbedMqtt!.isNotEmpty)
+      ? 'testbed-mqtt: ${cfg.testbedMqtt}'
+      : 'testbed-mqtt: disabled';
+  stdout.writeln(
+    '[gingaf] Running ccwsOnly on http://0.0.0.0:${gingacc.ccws.port} '
+    '(SSDP ANNOUNCE udp:${gingacc.ccws.ssdpPort ?? ssdpPort}, $mqttStatus)',
+  );
+
+  final stopCompleter = Completer<void>();
+  Future<void> shutdown() async {
+    if (stopCompleter.isCompleted) return;
+    stdout.writeln('[gingaf] Shutting down ccwsOnly...');
+    gingacc.clearRemoteDevices();
+    await mqttBridge?.stop();
+    await gingacc.ccws.stop();
+    stopCompleter.complete();
   }
 
+  ProcessSignal.sigint.watch().listen((_) => unawaited(shutdown()));
+  if (!Platform.isWindows) {
+    ProcessSignal.sigterm.watch().listen((_) => unawaited(shutdown()));
+  }
+
+  await stopCompleter.future;
+  exit(0);
+}
+
+Future<void> _runHeadlessDiscoveryOnly(GingaConfig cfg) async {
+  final port = cfg.port ?? discoveryDefaultPort;
+  final ssdpPort = cfg.ssdpPort ?? ssdpDefaultPort;
+  final server = DiscoveryServer(
+    port: port,
+    ssdpPort: ssdpPort,
+  );
+  await server.start();
+  stdout.writeln(
+    '[gingaf] Running discoveryOnly on http://0.0.0.0:${server.port} '
+    '(SSDP M-SEARCH udp:$ssdpPort)',
+  );
+
+  final stopCompleter = Completer<void>();
+  Future<void> shutdown() async {
+    if (stopCompleter.isCompleted) return;
+    stdout.writeln('[gingaf] Shutting down discoveryOnly...');
+    await server.stop();
+    stopCompleter.complete();
+  }
+
+  ProcessSignal.sigint.watch().listen((_) => unawaited(shutdown()));
+  if (!Platform.isWindows) {
+    ProcessSignal.sigterm.watch().listen((_) => unawaited(shutdown()));
+  }
+
+  await stopCompleter.future;
+  exit(0);
+}
+
+void main(List<String> args) async {
   Logger.root.level = Level.ALL;
   Logger.root.onRecord.listen((record) {
     final msg =
@@ -36,22 +108,9 @@ void main(List<String> args) async {
     }
   });
 
-  if (!kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux)) {
-    try {
-      ProcessSignal.sigint.watch().listen((_) {
-        exit(0);
-      });
-    } catch (_) {}
-  }
-
-  try {
-    registerAllPlugins(GetIt.instance);
-  } catch (_) {}
-
-  final gingacc = GingaCC();
   final GingaLaunchResult launch;
   try {
-    launch = await resolveGingaConfig(gingacc: gingacc, args: args);
+    launch = await resolveGingaConfig(args: args);
   } on FormatException catch (e) {
     _logger.severe('Invalid launch configuration: ${e.message}');
     if (!kIsWeb) {
@@ -67,8 +126,59 @@ void main(List<String> args) async {
     exit(0);
   }
 
-  if (!kIsWeb && launch.isStandaloneRemoteDevice) {
-    final deviceClass = gingacc.config.remoteDevices.first;
+  if (!kIsWeb && launch.printConfig) {
+    stdout.writeln(launch.config.toJson(pretty: true));
+    exit(0);
+  }
+
+  if (!kIsWeb && launch.config.mode == GingafMode.ccwsOnly) {
+    await _runHeadlessCcwsOnly(launch.config);
+    return;
+  }
+
+  if (!kIsWeb && launch.config.mode == GingafMode.discoveryOnly) {
+    await _runHeadlessDiscoveryOnly(launch.config);
+    return;
+  }
+
+  WidgetsFlutterBinding.ensureInitialized();
+  if (!kIsWeb && (Platform.isWindows || Platform.isLinux)) {
+    VideoPlayerMediaKit.ensureInitialized(
+      windows: Platform.isWindows,
+      linux: Platform.isLinux,
+    );
+  }
+
+  if (!kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux)) {
+    try {
+      ProcessSignal.sigint.watch().listen((_) {
+        exit(0);
+      });
+    } catch (_) {}
+  }
+
+  try {
+    registerAllPlugins(GetIt.instance);
+  } catch (_) {}
+
+  if (!kIsWeb && launch.hasNoLaunchTarget) {
+    stderr.write(gingaUsageMessage);
+    exit(1);
+  }
+
+  if (launch.isStandaloneRemoteDevice) {
+    final deviceClass = launch.config.remoteDevice ?? 'ncl-360-vr';
+    final hasExplicitCcws =
+        launch.config.ccwsUrl != null && launch.config.ccwsUrl!.isNotEmpty;
+    final hasDiscoveryUrl = launch.config.discoveryUrl != null &&
+        launch.config.discoveryUrl!.isNotEmpty;
+    final useSsdpDiscovery = !hasExplicitCcws && (!kIsWeb || hasDiscoveryUrl);
+    final gingacc = GingaCC(
+      gingafMode: GingafMode.remoteDevice,
+      ccwsUrl: launch.config.ccwsUrl,
+      discoveryUrl: launch.config.discoveryUrl,
+      config: launch.config,
+    );
     final remoteKey = GlobalKey<RemoteDevicePlayerWidgetState>();
     runApp(
       MaterialApp(
@@ -118,7 +228,11 @@ void main(List<String> args) async {
                   key: remoteKey,
                   gingacc: gingacc,
                   deviceClass: deviceClass,
-                  useSsdpDiscovery: true,
+                  useSsdpDiscovery: useSsdpDiscovery,
+                  ssdpPort: launch.config.ssdpPort ?? ssdpDefaultPort,
+                  discoveryUrl: launch.config.discoveryUrl,
+                  baseUrl: launch.config.ccwsUrl,
+                  useRealWebSocket: true,
                 ),
               ),
             ],
@@ -129,9 +243,24 @@ void main(List<String> args) async {
     return;
   }
 
-  if (!kIsWeb && launch.hasNoLaunchTarget) {
-    stderr.write(gingaUsageMessage);
-    exit(1);
+  final effectiveMode = launch.config.mode == GingafMode.appOnly
+      ? GingafMode.appOnly
+      : GingafMode.appWithCcws;
+  final gingacc = GingaCC(
+    gingafMode: effectiveMode,
+    ccwsUrl: launch.config.ccwsUrl,
+    discoveryUrl: launch.config.discoveryUrl,
+    config: launch.config,
+  );
+  if (effectiveMode == GingafMode.appOnly) {
+    final hasExplicitCcws =
+        launch.config.ccwsUrl != null && launch.config.ccwsUrl!.isNotEmpty;
+    if (!hasExplicitCcws) {
+      await gingacc.discoverCcws(
+        ssdpPort: launch.config.ssdpPort ?? ssdpDefaultPort,
+      );
+    }
+    await gingacc.pullPrimaryState();
   }
 
   _logger.info(gingacc.config.toString());

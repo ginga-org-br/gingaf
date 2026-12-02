@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:ginga_appui/ncl_widget.dart';
 import 'package:plugins/ncl360_plugin.dart';
@@ -12,6 +14,8 @@ class RemoteDevicePlayerWidget extends StatefulWidget {
   final Map<String, String>? virtualFiles;
   final bool useSsdpDiscovery;
   final int ssdpPort;
+  final String? discoveryUrl;
+  final String? baseUrl;
   final bool useRealWebSocket;
   final String screenSize;
 
@@ -19,21 +23,13 @@ class RemoteDevicePlayerWidget extends StatefulWidget {
     super.key,
     required this.gingacc,
     required this.deviceClass,
-    this.supportedTypes = const [
-      'application/x-ncl360',
-      'text/html',
-      'application/x-ginga-NCL',
-      'application/x-vlibras-gloss',
-      'application/ttml+xml',
-      'text/srt',
-      'video/mp4',
-      'audio/mpeg',
-      'text/plain',
-    ],
+    this.supportedTypes = defaultRemoteDeviceSupportedTypes,
     this.baseDirSrc,
     this.virtualFiles,
     this.useSsdpDiscovery = false,
     this.ssdpPort = ssdpDefaultPort,
+    this.discoveryUrl,
+    this.baseUrl,
     this.useRealWebSocket = false,
     this.screenSize = '1280, 720',
   });
@@ -80,6 +76,8 @@ class RemoteDevicePlayerWidgetState extends State<RemoteDevicePlayerWidget> {
       screenGraphicSize: widget.screenSize,
       useSsdpDiscovery: widget.useSsdpDiscovery,
       ssdpPort: widget.ssdpPort,
+      discoveryUrl: widget.discoveryUrl,
+      baseUrl: widget.baseUrl,
       useRealWebSocket: widget.useRealWebSocket,
     );
     _nodeSub = _client.onNodeMetadata.listen(_handleNodeMetadata);
@@ -91,10 +89,48 @@ class RemoteDevicePlayerWidgetState extends State<RemoteDevicePlayerWidget> {
   }
 
   String _resolveSrc(String rawSrc) {
+    if (kIsWeb && isHttpUri(rawSrc)) {
+      final parsed = Uri.tryParse(rawSrc);
+      if (parsed != null &&
+          parsed.host.endsWith('.apps.localhost') &&
+          parsed.path.startsWith('/media/')) {
+        return '${Uri.base.origin}${parsed.path}';
+      }
+      return rawSrc;
+    }
+    if (!kIsWeb && isHttpUri(rawSrc)) {
+      final idx = rawSrc.indexOf('/media/');
+      if (idx != -1) {
+        final localCandidate =
+            'examples/${rawSrc.substring(idx + '/media/'.length)}';
+        if (File(localCandidate).existsSync()) {
+          return localCandidate;
+        }
+      }
+      return rawSrc;
+    }
     if (isHttpUri(rawSrc) ||
         rawSrc.startsWith('file:') ||
-        rawSrc.startsWith('data:') ||
-        rawSrc.startsWith('/')) {
+        rawSrc.startsWith('data:')) {
+      return rawSrc;
+    }
+    if (rawSrc.startsWith('/')) {
+      if (kIsWeb) {
+        return '${Uri.base.origin}$rawSrc';
+      }
+      final idx = rawSrc.indexOf('/media/');
+      if (idx != -1) {
+        final localCandidate =
+            'examples/${rawSrc.substring(idx + '/media/'.length)}';
+        return localCandidate;
+      }
+      final resolved = widget.gingacc.resolveUri(rawSrc);
+      if (resolved.isScheme('http') || resolved.isScheme('https')) {
+        return resolved.toString();
+      }
+      return rawSrc;
+    }
+    if (!kIsWeb && File(rawSrc).existsSync()) {
       return rawSrc;
     }
     final base = widget.baseDirSrc ?? widget.gingacc.config.app;
@@ -103,7 +139,11 @@ class RemoteDevicePlayerWidgetState extends State<RemoteDevicePlayerWidget> {
       if (!isHttpUri(normalizedBase) && !normalizedBase.startsWith('file:')) {
         final slashIdx = normalizedBase.lastIndexOf('/');
         if (slashIdx != -1) {
-          return '${normalizedBase.substring(0, slashIdx + 1)}$rawSrc';
+          final dirPrefix = normalizedBase.substring(0, slashIdx + 1);
+          if (rawSrc.replaceAll('\\', '/').startsWith(dirPrefix)) {
+            return rawSrc;
+          }
+          return '$dirPrefix$rawSrc';
         }
       }
       return widget.gingacc.resolveUri(rawSrc, base).toString();
@@ -351,6 +391,21 @@ class RemoteDevicePlayerWidgetState extends State<RemoteDevicePlayerWidget> {
     );
   }
 
+  String _buildConnectedStatusText() {
+    final parts = <String>[
+      if (_client.mSearchMs != null)
+        'M-SEARCH ${_client.mSearchMs!.toStringAsFixed(1)}ms',
+      if (_client.manifestMs != null)
+        'manifest ${_client.manifestMs!.toStringAsFixed(1)}ms',
+      if (_client.registerMs != null)
+        'register ${_client.registerMs!.toStringAsFixed(1)}ms',
+      if (_client.wsConnectMs != null)
+        'ws ${_client.wsConnectMs!.toStringAsFixed(1)}ms',
+    ];
+    final timing = parts.isNotEmpty ? ' [${parts.join(', ')}]' : '';
+    return 'Connected (${_client.handle})$timing - waiting for main screen application to start';
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!_isPlaying || _activeNodeSrc == null || _activeNodeSrc!.isEmpty) {
@@ -363,7 +418,7 @@ class RemoteDevicePlayerWidgetState extends State<RemoteDevicePlayerWidget> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
-                widget.deviceClass == 'ncl-360-vr'
+                widget.deviceClass.startsWith('ncl-')
                     ? Icons.vrpano
                     : Icons.accessibility_new,
                 color: const Color(0xFF9E9E9E),
@@ -381,7 +436,7 @@ class RemoteDevicePlayerWidgetState extends State<RemoteDevicePlayerWidget> {
               const SizedBox(height: 4),
               Text(
                 _client.handle != null
-                    ? 'Connected (${_client.handle}) - waiting for main screen application to start'
+                    ? _buildConnectedStatusText()
                     : (_client.state == RemoteDeviceState.discovering
                         ? 'Discovering main screen via SSDP...'
                         : 'Connecting to main screen (${_client.state.name})...'),

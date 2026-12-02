@@ -592,7 +592,7 @@ void main() {
 
       final configExplicit = GingaConfig(playground: true);
       expect(configExplicit.playground, isTrue);
-      expect(configExplicit.toString(), contains('playground: true'));
+      expect(configExplicit.toString(), contains('"playground":true'));
 
       final configJsonCamel = await GingaConfig.fromJson(
         '{"playground": true, "app": "main.ncl"}',
