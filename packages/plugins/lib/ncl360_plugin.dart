@@ -490,7 +490,11 @@ class _Scene360WidgetState extends MediaState<Scene360Widget> {
       }
 
       final doc = XmlDocument.parse(xmlText);
-      final docDir = path.dirname(effectiveDocPath);
+      final isHttpDoc = effectiveDocPath.startsWith('http://') ||
+          effectiveDocPath.startsWith('https://');
+      final docDir = isHttpDoc
+          ? path.posix.dirname(effectiveDocPath)
+          : path.dirname(effectiveDocPath);
 
       final regions = <String, Map<String, dynamic>>{};
       for (final reg in doc.findAllElements('region')) {
@@ -642,11 +646,17 @@ class _Scene360WidgetState extends MediaState<Scene360Widget> {
     }
 
     final fileName = path.basename(Uri.tryParse(rawSrc)?.path ?? rawSrc);
-    if (kIsWeb) {
+    if (kIsWeb ||
+        docDir.startsWith('http://') ||
+        docDir.startsWith('https://')) {
       if (fileName == 'pano.mp4') {
         return 'https://threejs.org/examples/textures/pano.mp4';
       }
-      return widget.appContext.resolveUri(rawSrc, '$docDir/').toString();
+      final baseHttp = docDir.endsWith('/') ? docDir : '$docDir/';
+      if (docDir.startsWith('http://') || docDir.startsWith('https://')) {
+        return Uri.parse(baseHttp).resolve(rawSrc).toString();
+      }
+      return widget.appContext.resolveUri(rawSrc, baseHttp).toString();
     }
 
     final ext = path.extension(fileName);
