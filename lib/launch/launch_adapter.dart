@@ -3,8 +3,6 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:gingacc/gingacc.dart';
 
-import '../web_utils_stub.dart'
-    if (dart.library.js_interop) '../web_utils_web.dart';
 import 'launch_desktop.dart';
 import 'launch_mobile.dart';
 import 'launch_web.dart';
@@ -251,7 +249,9 @@ Future<GingaLaunchResult> resolveGingaConfig({
     }
   } else if (chosen.hasApp) {
     final loaded = await cc.loadConfig(null, chosen.app);
-    if (playgroundRouteDefault != null && !loaded.playground && playgroundRouteDefault) {
+    if (playgroundRouteDefault != null &&
+        !loaded.playground &&
+        playgroundRouteDefault) {
       cfg = loaded.copyWith(playground: true);
       cc.config = cfg;
     } else {

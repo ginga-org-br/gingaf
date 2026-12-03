@@ -277,7 +277,7 @@ class RemoteDeviceClient {
         _manifestMs = discovery.manifestMs;
         _discoveredReceiver = discovery.receivers.first;
         _resolvedBaseUrl = _discoveredReceiver!.httpBaseUrl;
-      } else if (_explicitBaseUrl != null && _explicitBaseUrl!.isNotEmpty) {
+      } else if (_explicitBaseUrl != null && _explicitBaseUrl.isNotEmpty) {
         _resolvedBaseUrl = _explicitBaseUrl;
       } else if ((_resolvedBaseUrl == null || _resolvedBaseUrl!.isEmpty) &&
           gingacc.isCcwsClient) {

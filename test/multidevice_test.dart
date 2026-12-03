@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gingacc/gingacc.dart';
 import 'package:gingaf/args.dart';
 import 'package:ginga_app/ncl_document.dart';
 import 'package:plugins/ncl360_math.dart';
@@ -506,8 +505,10 @@ void main() {
       await Future<void>.delayed(Duration.zero);
 
       expect(doc.getSystemVariable('html-accessibility.devNumber'), '2');
-      expect(doc.getSystemVariable('html-accessibility.screenSize(1)'), '390, 844');
-      expect(doc.getSystemVariable('html-accessibility.screenSize(2)'), '820, 1180');
+      expect(doc.getSystemVariable('html-accessibility.screenSize(1)'),
+          '390, 844');
+      expect(doc.getSystemVariable('html-accessibility.screenSize(2)'),
+          '820, 1180');
       expect(doc.getMediaById('vlibrasStream'), isNull);
       expect(doc.getMediaById('vlibrasStreamRD00'), isNotNull);
       expect(doc.getMediaById('vlibrasStreamRD01'), isNotNull);
