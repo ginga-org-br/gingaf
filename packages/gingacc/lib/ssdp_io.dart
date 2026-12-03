@@ -433,6 +433,51 @@ class SsdpClient {
     return result.receivers;
   }
 
+  static bool _isLoopbackHost(String host) {
+    final lower = host.trim().toLowerCase();
+    return lower == 'localhost' || lower == '127.0.0.1' || lower == '::1';
+  }
+
+  static String _rewriteLoopbackUrlHost(String rawUrl, String targetHost) {
+    if (rawUrl.isEmpty || _isLoopbackHost(targetHost)) return rawUrl;
+    final hasScheme = rawUrl.contains('://');
+    final parsed = Uri.tryParse(hasScheme ? rawUrl : 'http://$rawUrl');
+    if (parsed == null || !_isLoopbackHost(parsed.host)) return rawUrl;
+    final rewritten = parsed.replace(host: targetHost);
+    if (hasScheme) return rewritten.toString();
+    return rewritten.hasPort
+        ? '${rewritten.host}:${rewritten.port}${rewritten.path}'
+        : '${rewritten.host}${rewritten.path}';
+  }
+
+  static SsdpDiscoveryResult _rewriteResultHostIfNeeded(
+    SsdpDiscoveryResult result,
+    Uri discoveryUri,
+  ) {
+    final targetHost = discoveryUri.host;
+    if (targetHost.isEmpty || _isLoopbackHost(targetHost)) return result;
+    final rewrittenReceivers = result.receivers.map((r) {
+      return SsdpDiscoveredReceiver(
+        location: _rewriteLoopbackUrlHost(r.location, targetHost),
+        baseUrl: _rewriteLoopbackUrlHost(r.baseUrl, targetHost),
+        secureBaseUrl: r.secureBaseUrl != null
+            ? _rewriteLoopbackUrlHost(r.secureBaseUrl!, targetHost)
+            : null,
+        pairingMethods: r.pairingMethods,
+        brandName: r.brandName,
+        model: r.model,
+        friendlyName: r.friendlyName,
+        usn: r.usn,
+      );
+    }).toList();
+    return SsdpDiscoveryResult(
+      receivers: rewrittenReceivers,
+      mSearchMs: result.mSearchMs,
+      manifestMs: result.manifestMs,
+      usedFallback: result.usedFallback,
+    );
+  }
+
   static Future<SsdpDiscoveryResult?> discoverViaHttp(
     String discoveryUrl, {
     int? ssdpPort,
@@ -454,9 +499,10 @@ class SsdpClient {
       if (res.statusCode == 200 && res.body.isNotEmpty) {
         final decoded = jsonDecode(res.body);
         if (decoded is Map) {
-          return SsdpDiscoveryResult.fromJson(
+          final result = SsdpDiscoveryResult.fromJson(
             Map<String, dynamic>.from(decoded),
           );
+          return _rewriteResultHostIfNeeded(result, baseUri);
         }
       }
     } catch (e) {

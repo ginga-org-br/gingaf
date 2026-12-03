@@ -221,6 +221,23 @@ class RemoteDeviceClient {
     };
   }
 
+  static bool _isLoopbackHost(String host) {
+    final lower = host.trim().toLowerCase();
+    return lower == 'localhost' || lower == '127.0.0.1' || lower == '::1';
+  }
+
+  String? _rewriteWsUrlHostIfNeeded(String? rawWsUrl) {
+    if (rawWsUrl == null || rawWsUrl.isEmpty) return rawWsUrl;
+    final base = _resolvedBaseUrl;
+    if (base == null || base.isEmpty) return rawWsUrl;
+    final baseUri = Uri.tryParse(base);
+    final wsUri = Uri.tryParse(rawWsUrl);
+    if (baseUri == null || wsUri == null) return rawWsUrl;
+    if (baseUri.host.isEmpty || _isLoopbackHost(baseUri.host)) return rawWsUrl;
+    if (!_isLoopbackHost(wsUri.host)) return rawWsUrl;
+    return wsUri.replace(host: baseUri.host).toString();
+  }
+
   void _setState(RemoteDeviceState next) {
     _state = next;
     if (!_stateController.isClosed) {
@@ -335,7 +352,7 @@ class RemoteDeviceClient {
       }
 
       _handle = decoded['handle'].toString();
-      _wsUrl = decoded['url']?.toString();
+      _wsUrl = _rewriteWsUrlHostIfNeeded(decoded['url']?.toString());
       _setState(RemoteDeviceState.connecting);
 
       if ((_resolvedBaseUrl != null && _resolvedBaseUrl!.isNotEmpty) ||

@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gingaf/args.dart';
 import 'package:ginga_app/ncl_document.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:plugins/ncl360_math.dart';
 
 void main() {
@@ -715,6 +717,62 @@ void main() {
       );
 
       mainDoc.stop();
+    });
+
+    test(
+        'Android VM remote device config and host rewriting map loopback CCWS/WS to 10.0.2.2',
+        () async {
+      final parsedMobile = await resolveGingaConfig(
+        isWeb: false,
+        isMobile: true,
+        mobileLaunch: {
+          'GINGA_CONFIG':
+              '{"mode":"remoteDevice","remoteDevice":"ncl-360-vr","discoveryUrl":"http://10.0.2.2:44643"}',
+        },
+      );
+      expect(parsedMobile.config.mode, GingafMode.remoteDevice);
+      expect(parsedMobile.config.remoteDevice, 'ncl-360-vr');
+      expect(parsedMobile.config.discoveryUrl, 'http://10.0.2.2:44643');
+      expect(parsedMobile.isStandaloneRemoteDevice, isTrue);
+      expect(parsedMobile.hasNoLaunchTarget, isFalse);
+
+      final mockClient = MockClient((req) async {
+        if (req.url.path == '/discover') {
+          return http.Response(
+            jsonEncode({
+              'ccwsUrl': 'http://127.0.0.1:44642',
+              'receivers': [
+                {
+                  'location': 'http://127.0.0.1:44642/manifest',
+                  'baseUrl': '127.0.0.1:44642',
+                  'httpBaseUrl': 'http://127.0.0.1:44642',
+                  'secureBaseUrl': 'https://127.0.0.1:44642',
+                },
+              ],
+              'mSearchMs': 2.5,
+              'manifestMs': 1.2,
+              'usedFallback': false,
+            }),
+            200,
+          );
+        }
+        return http.Response('not found', 404);
+      });
+
+      final discovery = await SsdpClient.discoverViaHttp(
+        'http://10.0.2.2:44643',
+        httpClient: mockClient,
+      );
+      expect(discovery, isNotNull);
+      expect(discovery!.ccwsUrl, 'http://10.0.2.2:44642');
+      expect(
+        discovery.receivers.first.location,
+        'http://10.0.2.2:44642/manifest',
+      );
+      expect(
+        discovery.receivers.first.secureBaseUrl,
+        'https://10.0.2.2:44642',
+      );
     });
   });
 }
