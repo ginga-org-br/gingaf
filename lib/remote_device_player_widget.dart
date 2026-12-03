@@ -88,6 +88,28 @@ class RemoteDevicePlayerWidgetState extends State<RemoteDevicePlayerWidget> {
     unawaited(_client.register());
   }
 
+  static bool _isLoopbackHost(String host) {
+    final lower = host.trim().toLowerCase();
+    return lower == 'localhost' || lower == '127.0.0.1' || lower == '::1';
+  }
+
+  String _effectiveRemoteHost() {
+    for (final raw in [
+      _client.resolvedBaseUrl,
+      widget.baseUrl,
+      widget.discoveryUrl,
+      widget.gingacc.ccwsUrl,
+      widget.gingacc.discoveryUrl,
+    ]) {
+      if (raw == null || raw.isEmpty) continue;
+      final parsed = Uri.tryParse(raw);
+      if (parsed != null && parsed.host.isNotEmpty) {
+        return parsed.host;
+      }
+    }
+    return '127.0.0.1';
+  }
+
   String _resolveSrc(String rawSrc) {
     if (kIsWeb && isHttpUri(rawSrc)) {
       final parsed = Uri.tryParse(rawSrc);
@@ -107,6 +129,17 @@ class RemoteDevicePlayerWidgetState extends State<RemoteDevicePlayerWidget> {
           return localCandidate;
         }
       }
+      final parsed = Uri.tryParse(rawSrc);
+      if (parsed != null) {
+        final remoteHost = _effectiveRemoteHost();
+        if (parsed.host.endsWith('.apps.localhost') &&
+            parsed.path.startsWith('/media/')) {
+          return parsed.replace(host: remoteHost, port: 8081).toString();
+        }
+        if (_isLoopbackHost(parsed.host) && !_isLoopbackHost(remoteHost)) {
+          return parsed.replace(host: remoteHost).toString();
+        }
+      }
       return rawSrc;
     }
     if (isHttpUri(rawSrc) ||
@@ -122,7 +155,10 @@ class RemoteDevicePlayerWidgetState extends State<RemoteDevicePlayerWidget> {
       if (idx != -1) {
         final localCandidate =
             'examples/${rawSrc.substring(idx + '/media/'.length)}';
-        return localCandidate;
+        if (File(localCandidate).existsSync()) {
+          return localCandidate;
+        }
+        return 'http://${_effectiveRemoteHost()}:8081$rawSrc';
       }
       final resolved = widget.gingacc.resolveUri(rawSrc);
       if (resolved.isScheme('http') || resolved.isScheme('https')) {
