@@ -111,16 +111,23 @@ class HtmlWidgetState extends MediaState<HtmlWidget> {
     super.initState();
     _logger.info("Starting HTML application: ${widget.src}");
     try {
-      _controller = (kIsWeb
-          ? WebViewController()
-          : WebViewController.fromPlatformCreationParams(
-              const PlatformWebViewControllerCreationParams(
-                sessionMode: WebViewSessionMode.isolatedIncognito,
-              ),
-            ))
-        ..setBackgroundColor(const Color(0x00000000));
+      if (kIsWeb || Platform.isAndroid || Platform.isIOS) {
+        _controller = WebViewController();
+      } else {
+        try {
+          _controller = WebViewController.fromPlatformCreationParams(
+            const PlatformWebViewControllerCreationParams(
+              sessionMode: WebViewSessionMode.isolatedIncognito,
+            ),
+          );
+        } on UnsupportedError {
+          _controller = WebViewController();
+        }
+      }
+      _controller!.setBackgroundColor(const Color(0x00000000));
 
       if (!kIsWeb) {
+        _controller?.setJavaScriptMode(JavaScriptMode.unrestricted);
         _controller?.setNavigationDelegate(
           NavigationDelegate(
             onPageFinished: (_) {
@@ -154,14 +161,18 @@ class HtmlWidgetState extends MediaState<HtmlWidget> {
     try {
       final ctx = widget.appContext;
       final gingacc = widget.gingacc;
-      await gingacc.ccws.start(enableSsdp: !gingacc.config.playground);
-      assert(gingacc.ccws.isRunning);
+      if (gingacc.isCcwsHost) {
+        await gingacc.ccws.start(enableSsdp: !gingacc.config.playground);
+        assert(gingacc.ccws.isRunning);
+      }
       final base = (widget.media?.uri.isNotEmpty == true)
           ? widget.media!.uri
           : (widget.document?.baseUri?.toString() ?? widget.document?.docSrc);
       final uri = ctx.resolveUri(widget.src, base);
-      final loadedContent =
-          widget.content ?? await ctx.loadContent(widget.src, base);
+      final isRemoteHttp = uri.isScheme('http') || uri.isScheme('https');
+      final loadedContent = (widget.content != null || !isRemoteHttp || kIsWeb)
+          ? (widget.content ?? await ctx.loadContent(widget.src, base))
+          : null;
       var loadedFromFile = false;
       if (!kIsWeb && (uri.isScheme('file') || !uri.hasScheme)) {
         final filePath = uri.isScheme('file')
@@ -180,10 +191,15 @@ class HtmlWidgetState extends MediaState<HtmlWidget> {
         }
       }
       if (!loadedFromFile) {
-        if (loadedContent != null && loadedContent.isNotEmpty) {
+        if (!kIsWeb && isRemoteHttp && widget.content == null) {
+          await _controller!.loadRequest(uri);
+        } else if (loadedContent != null && loadedContent.isNotEmpty) {
           final content = gingacc.ccws.injectCcwsFetch(loadedContent);
-          await _controller!.loadHtmlString(content);
-        } else if (uri.isScheme('http') || uri.isScheme('https')) {
+          await _controller!.loadHtmlString(
+            content,
+            baseUrl: isRemoteHttp ? uri.toString() : null,
+          );
+        } else if (isRemoteHttp) {
           await _controller!.loadRequest(uri);
         } else {
           final content = gingacc.ccws.injectCcwsFetch('');
