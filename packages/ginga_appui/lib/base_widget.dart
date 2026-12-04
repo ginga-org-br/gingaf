@@ -51,6 +51,8 @@ abstract class MediaState<T extends BaseWidget> extends State<T> {
   Color focusBorderColor = Colors.transparent;
   int focusBorderWidth = 0;
   int focusBorderTransparency = 0;
+  bool _hasExplicitFocusBorderWidth = false;
+  bool _hasExplicitTransparentFocusBorder = false;
   Color selBorderColor = Colors.transparent;
   String? id;
   String leftStr = '0%';
@@ -91,6 +93,8 @@ abstract class MediaState<T extends BaseWidget> extends State<T> {
     focusBorderColor = Colors.transparent;
     focusBorderWidth = 0;
     focusBorderTransparency = 0;
+    _hasExplicitFocusBorderWidth = false;
+    _hasExplicitTransparentFocusBorder = false;
     selBorderColor = Colors.transparent;
     soundLevel = 1.0;
     if (mounted) {
@@ -235,9 +239,13 @@ abstract class MediaState<T extends BaseWidget> extends State<T> {
       focusBorderTransparency = 0;
     }
     focusBorderColor = parsedFocusColor;
+    _hasExplicitTransparentFocusBorder =
+        fColorStr?.trim().toLowerCase() == 'transparent';
     final fWidthStr =
         m.rawAttributes['focusBorderWidth'] ?? desc?.focusBorderWidth;
-    focusBorderWidth = int.tryParse(fWidthStr ?? '') ?? 0;
+    final parsedFocusWidth = int.tryParse(fWidthStr?.trim() ?? '');
+    _hasExplicitFocusBorderWidth = parsedFocusWidth != null;
+    focusBorderWidth = parsedFocusWidth ?? 0;
     final sColorStr = m.rawAttributes['selBorderColor'] ??
         desc?.rawAttributes['selBorderColor'];
     selBorderColor = parseNclColor(sColorStr);
@@ -294,13 +302,18 @@ abstract class MediaState<T extends BaseWidget> extends State<T> {
 
     final isFocused = document?.currentFocusNodeId != null &&
         document?.currentFocusNodeId == id;
-    final activeBorderColor = isFocused
+    final focusBorderDisabled =
+        (_hasExplicitFocusBorderWidth && focusBorderWidth <= 0) ||
+            focusBorderTransparency >= 255 ||
+            _hasExplicitTransparentFocusBorder;
+    final activeBorderColor = (isFocused && !focusBorderDisabled)
         ? (focusBorderColor != Colors.transparent
             ? focusBorderColor
             : Colors.yellowAccent)
         : Colors.transparent;
-    final effectiveBorderWidth =
-        isFocused && focusBorderWidth > 0 ? focusBorderWidth.toDouble() : 4.0;
+    final effectiveBorderWidth = (isFocused && !focusBorderDisabled)
+        ? (focusBorderWidth > 0 ? focusBorderWidth.toDouble() : 4.0)
+        : 0.0;
 
     Widget content = Visibility(
       visible: visible,

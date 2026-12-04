@@ -206,5 +206,39 @@ canvas:flush()
         isTrue,
       );
     });
+
+    testWidgets('canvas compose applies attrScale factors from source canvas',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: LuaWidget.fromContent(
+              '''
+              local w, h = canvas:attrSize()
+              local img = canvas:new('bg.png')
+              img:attrCrop(0, 0, 640, 480)
+              img:attrScale(w / 640, h / 480)
+              canvas:compose(10 * (w / 640), 20 * (h / 480), img)
+              canvas:flush()
+              ''',
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      final luaState = tester.state<LuaWidgetState>(find.byType(LuaWidget));
+      final composeCmd = luaState.canvasState.commands
+          .whereType<DrawComposeCommand>()
+          .first;
+      expect(composeCmd.imagePath, equals('bg.png'));
+      expect(composeCmd.dx, equals(20.0));
+      expect(composeCmd.dy, equals(30.0));
+      expect(composeCmd.sw, equals(640.0));
+      expect(composeCmd.sh, equals(480.0));
+      expect(composeCmd.scaleX, equals(2.0));
+      expect(composeCmd.scaleY, equals(1.5));
+    });
   });
 }

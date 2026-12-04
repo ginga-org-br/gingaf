@@ -244,5 +244,59 @@ void main() {
         expect(bgProp, equals('gold'));
       },
     );
+
+    testWidgets(
+      'suppresses default yellow focus border when focusBorderWidth is 0',
+      (tester) async {
+        const nclSrc = '''
+<ncl>
+  <head>
+    <regionBase>
+      <region id="r1" left="0%" top="0%" width="100%" height="100%"/>
+    </regionBase>
+    <descriptorBase>
+      <descriptor id="d1" region="r1" focusIndex="luaGame" focusBorderWidth="0"/>
+    </descriptorBase>
+  </head>
+  <body>
+    <port id="p1" component="game"/>
+    <media id="game" descriptor="d1"/>
+  </body>
+</ncl>
+''';
+        final doc = NclDocument.fromContent(nclSrc, appSrc: 'focus_zero.ncl');
+        doc.start();
+        doc.scheduler.tick(100);
+        expect(doc.currentFocusNodeId, equals('game'));
+
+        final gameMedia = doc.getNodeById('game') as Media;
+        final key = GlobalKey<_TestMediaWidgetState>();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox.expand(
+                child: Stack(
+                  children: [
+                    _TestMediaWidget(
+                      key: key,
+                      src: '',
+                      media: gameMedia,
+                      document: doc,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final container = tester.widget<Container>(
+          find.descendant(of: find.byKey(key), matching: find.byType(Container)),
+        );
+        final decoration = container.decoration as BoxDecoration;
+        expect(decoration.border, isNull);
+      },
+    );
   });
 }

@@ -552,7 +552,10 @@ class NclWidgetState extends MediaState<NclWidget> {
   }
 
   void handleKeyRelease(String keyCode) {
-    nclDocument?.handleKeyRelease(keyCode);
+    if (nclDocument != null) {
+      nclDocument!.handleKeyRelease(keyCode);
+      tick(0);
+    }
   }
 
   @override

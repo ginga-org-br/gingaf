@@ -20,7 +20,12 @@ abstract class NclCanvasDelegate {
   void drawTextRect(String text, double x, double y, double w, double h,
       String halign, String valign);
   void compose(String otherId, double x, double y,
-      [double? sx, double? sy, double? sw, double? sh]);
+      [double? sx,
+      double? sy,
+      double? sw,
+      double? sh,
+      double scaleX = 1.0,
+      double scaleY = 1.0]);
   void clear();
   void flush();
 }
@@ -298,13 +303,19 @@ void initCanvasBindings(
     final x = ls.toNumber(2);
     final y = ls.toNumber(3);
     double? sx, sy, sw, sh;
-    if (top >= 7) {
+    if (top >= 7 &&
+        !ls.isNoneOrNil(4) &&
+        !ls.isNoneOrNil(5) &&
+        !ls.isNoneOrNil(6) &&
+        !ls.isNoneOrNil(7)) {
       sx = ls.toNumber(4);
       sy = ls.toNumber(5);
       sw = ls.toNumber(6);
       sh = ls.toNumber(7);
     }
-    delegate.compose(otherId, x, y, sx, sy, sw, sh);
+    final scaleX = (top >= 8 && !ls.isNoneOrNil(8)) ? ls.toNumber(8) : 1.0;
+    final scaleY = (top >= 9 && !ls.isNoneOrNil(9)) ? ls.toNumber(9) : 1.0;
+    delegate.compose(otherId, x, y, sx, sy, sw, sh, scaleX, scaleY);
     return 0;
   });
 
@@ -638,10 +649,12 @@ function canvas:compose(...)
         sh = src._crop_h
     end
     local other_id = src and (src._image_path or "canvas") or "nil"
+    local scale_x = (src and src._scale_x) or 1.0
+    local scale_y = (src and src._scale_y) or 1.0
     if sx ~= nil and sy ~= nil and sw ~= nil and sh ~= nil then
-        _canvas_compose(other_id, dst_x or 0, dst_y or 0, sx, sy, sw, sh)
+        _canvas_compose(other_id, dst_x or 0, dst_y or 0, sx, sy, sw, sh, scale_x, scale_y)
     else
-        _canvas_compose(other_id, dst_x or 0, dst_y or 0)
+        _canvas_compose(other_id, dst_x or 0, dst_y or 0, nil, nil, nil, nil, scale_x, scale_y)
     end
 end
 
@@ -1018,11 +1031,13 @@ class DrawTextCommand extends DrawCommand {
           fontFamily: (fontFamily.isNotEmpty && fontFamily != 'default')
               ? fontFamily
               : null,
-          fontWeight: (fontWeight == 'bold' || fontWeight == '700')
+          fontWeight: (fontWeight == 'bold' ||
+                  fontWeight == '700' ||
+                  fontStyle.contains('bold'))
               ? FontWeight.bold
               : FontWeight.normal,
           fontStyle:
-              fontStyle == 'italic' ? FontStyle.italic : FontStyle.normal,
+              fontStyle.contains('italic') ? FontStyle.italic : FontStyle.normal,
         ),
       ),
       textDirection: TextDirection.ltr,
@@ -1068,11 +1083,13 @@ class DrawTextRectCommand extends DrawCommand {
           fontFamily: (fontFamily.isNotEmpty && fontFamily != 'default')
               ? fontFamily
               : null,
-          fontWeight: (fontWeight == 'bold' || fontWeight == '700')
+          fontWeight: (fontWeight == 'bold' ||
+                  fontWeight == '700' ||
+                  fontStyle.contains('bold'))
               ? FontWeight.bold
               : FontWeight.normal,
           fontStyle:
-              fontStyle == 'italic' ? FontStyle.italic : FontStyle.normal,
+              fontStyle.contains('italic') ? FontStyle.italic : FontStyle.normal,
         ),
       ),
       textDirection: TextDirection.ltr,
@@ -1104,6 +1121,8 @@ class DrawComposeCommand extends DrawCommand {
   final double? sy;
   final double? sw;
   final double? sh;
+  final double scaleX;
+  final double scaleY;
   final ui.Image? image;
   final Map<String, ui.Image>? imageCache;
   final Paint? customPaint;
@@ -1116,6 +1135,8 @@ class DrawComposeCommand extends DrawCommand {
     this.sy,
     this.sw,
     this.sh,
+    this.scaleX = 1.0,
+    this.scaleY = 1.0,
     this.image,
     this.imageCache,
     this.customPaint,
@@ -1128,13 +1149,28 @@ class DrawComposeCommand extends DrawCommand {
   void draw(Canvas canvas) {
     final effectiveImage = image ?? imageCache?[imagePath];
     if (effectiveImage == null) return;
-    final srcRect = (sx != null && sy != null && sw != null && sh != null)
-        ? Rect.fromLTWH(sx!, sy!, sw!, sh!)
-        : Rect.fromLTWH(0, 0, effectiveImage.width.toDouble(),
-            effectiveImage.height.toDouble());
-    final dstWidth = sw ?? effectiveImage.width.toDouble();
-    final dstHeight = sh ?? effectiveImage.height.toDouble();
-    final dstRect = Rect.fromLTWH(dx, dy, dstWidth, dstHeight);
+    final imgW = effectiveImage.width.toDouble();
+    final imgH = effectiveImage.height.toDouble();
+    final effScaleX = scaleX > 0 ? scaleX : 1.0;
+    final effScaleY = scaleY > 0 ? scaleY : 1.0;
+    if (sx != null && sy != null && sw != null && sh != null) {
+      final clampedSx = sx!.clamp(0.0, imgW);
+      final clampedSy = sy!.clamp(0.0, imgH);
+      final clampedSw = sw!.clamp(0.0, imgW - clampedSx);
+      final clampedSh = sh!.clamp(0.0, imgH - clampedSy);
+      if (clampedSw <= 0 || clampedSh <= 0) return;
+      final srcRect = Rect.fromLTWH(clampedSx, clampedSy, clampedSw, clampedSh);
+      final dstRect = Rect.fromLTWH(
+        dx,
+        dy,
+        clampedSw * effScaleX,
+        clampedSh * effScaleY,
+      );
+      canvas.drawImageRect(effectiveImage, srcRect, dstRect, paint);
+      return;
+    }
+    final srcRect = Rect.fromLTWH(0, 0, imgW, imgH);
+    final dstRect = Rect.fromLTWH(dx, dy, imgW * effScaleX, imgH * effScaleY);
     canvas.drawImageRect(effectiveImage, srcRect, dstRect, paint);
   }
 }
@@ -1247,7 +1283,12 @@ class CanvasState implements NclCanvasDelegate {
 
   @override
   void compose(String otherId, double x, double y,
-      [double? sx, double? sy, double? sw, double? sh]) {
+      [double? sx,
+      double? sy,
+      double? sw,
+      double? sh,
+      double scaleX = 1.0,
+      double scaleY = 1.0]) {
     imageLoader?.call(otherId);
     final img = imageCache[otherId];
     commands.add(DrawComposeCommand(
@@ -1258,6 +1299,8 @@ class CanvasState implements NclCanvasDelegate {
       sy: sy,
       sw: sw,
       sh: sh,
+      scaleX: scaleX,
+      scaleY: scaleY,
       image: img,
       imageCache: imageCache,
     ));
