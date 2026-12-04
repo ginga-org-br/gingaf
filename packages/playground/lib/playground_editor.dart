@@ -303,7 +303,10 @@ class PlaygroundEditorState extends State<PlaygroundEditor> {
     for (final other in otherFiles) {
       final trimmed = other.trim();
       if (trimmed.isEmpty) continue;
-      final resolved = (dir.isNotEmpty && !trimmed.contains('/'))
+      final isAbsoluteOrAlreadyScoped = isHttpUri(trimmed) ||
+          trimmed.startsWith('/') ||
+          (dir.isNotEmpty && trimmed.startsWith('$dir/'));
+      final resolved = (dir.isNotEmpty && !isAbsoluteOrAlreadyScoped)
           ? '$dir/$trimmed'
           : trimmed;
       if (!files.contains(resolved)) {

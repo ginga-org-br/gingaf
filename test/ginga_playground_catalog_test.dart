@@ -499,7 +499,7 @@ void main() {
     for (final item in examples) {
       final exampleKey = item.key;
       final mainFile = item.mainFile;
-      final examplePath = 'examples/$mainFile';
+      final examplePath = isHttpUri(mainFile) ? mainFile : 'examples/$mainFile';
 
       testWidgets(
           'launches playground with catalog example $exampleKey ($examplePath)',
