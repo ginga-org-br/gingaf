@@ -706,6 +706,63 @@ class GingaState extends State<Ginga> {
     }
   }
 
+  String? _mapLogicalKeyToNcl(LogicalKeyboardKey lk) {
+    if (lk == LogicalKeyboardKey.arrowRight) {
+      return 'RIGHT';
+    } else if (lk == LogicalKeyboardKey.arrowLeft) {
+      return 'LEFT';
+    } else if (lk == LogicalKeyboardKey.arrowUp) {
+      return 'UP';
+    } else if (lk == LogicalKeyboardKey.arrowDown) {
+      return 'DOWN';
+    } else if (lk == LogicalKeyboardKey.enter ||
+        lk == LogicalKeyboardKey.numpadEnter ||
+        lk == LogicalKeyboardKey.select) {
+      return 'ENTER';
+    } else if (lk == LogicalKeyboardKey.f1 || lk == LogicalKeyboardKey.keyR) {
+      return 'RED';
+    } else if (lk == LogicalKeyboardKey.f2 || lk == LogicalKeyboardKey.keyG) {
+      return 'GREEN';
+    } else if (lk == LogicalKeyboardKey.f3 || lk == LogicalKeyboardKey.keyY) {
+      return 'YELLOW';
+    } else if (lk == LogicalKeyboardKey.f4 || lk == LogicalKeyboardKey.keyB) {
+      return 'BLUE';
+    } else if (lk == LogicalKeyboardKey.f5 || lk == LogicalKeyboardKey.keyI) {
+      return 'INFO';
+    } else if (lk == LogicalKeyboardKey.digit0 ||
+        lk == LogicalKeyboardKey.numpad0) {
+      return '0';
+    } else if (lk == LogicalKeyboardKey.digit1 ||
+        lk == LogicalKeyboardKey.numpad1) {
+      return '1';
+    } else if (lk == LogicalKeyboardKey.digit2 ||
+        lk == LogicalKeyboardKey.numpad2) {
+      return '2';
+    } else if (lk == LogicalKeyboardKey.digit3 ||
+        lk == LogicalKeyboardKey.numpad3) {
+      return '3';
+    } else if (lk == LogicalKeyboardKey.digit4 ||
+        lk == LogicalKeyboardKey.numpad4) {
+      return '4';
+    } else if (lk == LogicalKeyboardKey.digit5 ||
+        lk == LogicalKeyboardKey.numpad5) {
+      return '5';
+    } else if (lk == LogicalKeyboardKey.digit6 ||
+        lk == LogicalKeyboardKey.numpad6) {
+      return '6';
+    } else if (lk == LogicalKeyboardKey.digit7 ||
+        lk == LogicalKeyboardKey.numpad7) {
+      return '7';
+    } else if (lk == LogicalKeyboardKey.digit8 ||
+        lk == LogicalKeyboardKey.numpad8) {
+      return '8';
+    } else if (lk == LogicalKeyboardKey.digit9 ||
+        lk == LogicalKeyboardKey.numpad9) {
+      return '9';
+    }
+    return null;
+  }
+
   bool _handleKeyPress(KeyEvent event) {
     if (event is KeyDownEvent) {
       if (event.logicalKey == LogicalKeyboardKey.escape) {
@@ -732,63 +789,27 @@ class GingaState extends State<Ginga> {
           _playgroundKey.currentState?.isCatalogOpen == true) {
         return false;
       }
-      String? nclKey;
-      final lk = event.logicalKey;
-      if (lk == LogicalKeyboardKey.arrowRight) {
-        nclKey = 'RIGHT';
-      } else if (lk == LogicalKeyboardKey.arrowLeft) {
-        nclKey = 'LEFT';
-      } else if (lk == LogicalKeyboardKey.arrowUp) {
-        nclKey = 'UP';
-      } else if (lk == LogicalKeyboardKey.arrowDown) {
-        nclKey = 'DOWN';
-      } else if (lk == LogicalKeyboardKey.enter ||
-          lk == LogicalKeyboardKey.numpadEnter ||
-          lk == LogicalKeyboardKey.select) {
-        nclKey = 'ENTER';
-      } else if (lk == LogicalKeyboardKey.f1 || lk == LogicalKeyboardKey.keyR) {
-        nclKey = 'RED';
-      } else if (lk == LogicalKeyboardKey.f2 || lk == LogicalKeyboardKey.keyG) {
-        nclKey = 'GREEN';
-      } else if (lk == LogicalKeyboardKey.f3 || lk == LogicalKeyboardKey.keyY) {
-        nclKey = 'YELLOW';
-      } else if (lk == LogicalKeyboardKey.f4 || lk == LogicalKeyboardKey.keyB) {
-        nclKey = 'BLUE';
-      } else if (lk == LogicalKeyboardKey.f5 || lk == LogicalKeyboardKey.keyI) {
-        nclKey = 'INFO';
-      } else if (lk == LogicalKeyboardKey.digit0 ||
-          lk == LogicalKeyboardKey.numpad0) {
-        nclKey = '0';
-      } else if (lk == LogicalKeyboardKey.digit1 ||
-          lk == LogicalKeyboardKey.numpad1) {
-        nclKey = '1';
-      } else if (lk == LogicalKeyboardKey.digit2 ||
-          lk == LogicalKeyboardKey.numpad2) {
-        nclKey = '2';
-      } else if (lk == LogicalKeyboardKey.digit3 ||
-          lk == LogicalKeyboardKey.numpad3) {
-        nclKey = '3';
-      } else if (lk == LogicalKeyboardKey.digit4 ||
-          lk == LogicalKeyboardKey.numpad4) {
-        nclKey = '4';
-      } else if (lk == LogicalKeyboardKey.digit5 ||
-          lk == LogicalKeyboardKey.numpad5) {
-        nclKey = '5';
-      } else if (lk == LogicalKeyboardKey.digit6 ||
-          lk == LogicalKeyboardKey.numpad6) {
-        nclKey = '6';
-      } else if (lk == LogicalKeyboardKey.digit7 ||
-          lk == LogicalKeyboardKey.numpad7) {
-        nclKey = '7';
-      } else if (lk == LogicalKeyboardKey.digit8 ||
-          lk == LogicalKeyboardKey.numpad8) {
-        nclKey = '8';
-      } else if (lk == LogicalKeyboardKey.digit9 ||
-          lk == LogicalKeyboardKey.numpad9) {
-        nclKey = '9';
-      }
+      final nclKey = _mapLogicalKeyToNcl(event.logicalKey);
       if (nclKey != null) {
         _nclAppKey.currentState?.handleKeyPress(nclKey);
+        return true;
+      }
+    } else if (event is KeyUpEvent) {
+      if (_showUsersOverlay) {
+        return false;
+      }
+      final currentFocus = FocusManager.instance.primaryFocus;
+      if (currentFocus?.context?.widget is EditableText) {
+        return false;
+      }
+      if (_isPlaygroundCatalogOpen ||
+          _isPlayerCatalogOpen ||
+          _playgroundKey.currentState?.isCatalogOpen == true) {
+        return false;
+      }
+      final nclKey = _mapLogicalKeyToNcl(event.logicalKey);
+      if (nclKey != null) {
+        _nclAppKey.currentState?.handleKeyRelease(nclKey);
         return true;
       }
     }
