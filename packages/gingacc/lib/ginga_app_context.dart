@@ -127,7 +127,7 @@ Future<String?> loadPathContent(
     try {
       final file = File(filePath);
       if (file.existsSync()) {
-        return file.readAsStringSync();
+        return _decodeTextBytes(file.readAsBytesSync());
       }
     } catch (_) {}
   }
@@ -165,7 +165,7 @@ String? loadPathContentSync(
     try {
       final file = File(filePath);
       if (file.existsSync()) {
-        return file.readAsStringSync();
+        return _decodeTextBytes(file.readAsBytesSync());
       }
     } catch (_) {}
   }
@@ -269,11 +269,19 @@ Uint8List? _decodeDataUriBytes(String rawInput, [Uri? uri]) {
   return null;
 }
 
+String _decodeTextBytes(List<int> bytes) {
+  try {
+    return utf8.decode(bytes);
+  } on FormatException {
+    return latin1.decode(bytes);
+  }
+}
+
 Future<String?> _fetchHttp(Uri uri) async {
   try {
     final response = await http.get(uri);
     if (response.statusCode == 200) {
-      return response.body;
+      return _decodeTextBytes(response.bodyBytes);
     }
   } catch (_) {
     if (!_isWeb && uri.host.endsWith('.localhost')) {
@@ -286,7 +294,7 @@ Future<String?> _fetchHttp(Uri uri) async {
           headers: {'Host': hostHeader},
         );
         if (response.statusCode == 200) {
-          return response.body;
+          return _decodeTextBytes(response.bodyBytes);
         }
       } catch (_) {}
     }

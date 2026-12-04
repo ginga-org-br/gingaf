@@ -275,6 +275,34 @@ void main() {
         isNull,
       );
     });
+
+    test('falls back to latin1 decoding for ISO-8859-1 files and HTTP responses',
+        () async {
+      final gingacc = GingaCC();
+      final latin1Bytes = [0x42, 0x6F, 0x74, 0xE3, 0x6F];
+      final tempDir = Directory.systemTemp.createTempSync('ginga_latin1_test_');
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      try {
+        final file = File('${tempDir.path}/latin1.lua')
+          ..writeAsBytesSync(latin1Bytes);
+        expect(gingacc.loadContentSync(file.path), equals('Botão'));
+        expect(await gingacc.loadContent(file.path), equals('Botão'));
+
+        server.listen((req) {
+          req.response
+            ..statusCode = 200
+            ..headers.set(HttpHeaders.contentTypeHeader, 'text/plain; charset=utf-8')
+            ..add(latin1Bytes);
+          req.response.close();
+        });
+        final httpContent = await gingacc
+            .loadContent('http://127.0.0.1:${server.port}/latin1.lua');
+        expect(httpContent, equals('Botão'));
+      } finally {
+        await server.close(force: true);
+        tempDir.deleteSync(recursive: true);
+      }
+    });
   });
 
   group('GingaCC loadConfig tests', () {
