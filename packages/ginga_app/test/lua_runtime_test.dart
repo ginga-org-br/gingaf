@@ -1043,5 +1043,222 @@ void main() {
 
       expect(doc.getPropertyValue(media, 'score'), equals('50'));
     });
+
+    test('Lua 5.1 module with package.seeall isolates module environments and supports table.foreach',
+        () async {
+      final doc = NclDocument.fromContent(
+        '<ncl><head/><body/></ncl>',
+        virtualFiles: {
+          'mod_a.lua': '''
+module ('mod_a', package.seeall)
+Class_Metatable = { tag = 'A' }
+function getTag()
+  return Class_Metatable.tag
+end
+''',
+          'mod_b.lua': '''
+module ('mod_b', package.seeall)
+Class_Metatable = { tag = 'B' }
+function getTag()
+  return Class_Metatable.tag
+end
+''',
+        },
+      );
+      final rt = NCLuaRuntime(document: doc);
+      await rt.execute('''
+module ('main_mod', package.seeall)
+local a, b = require'mod_a', require'mod_b'
+local total = 0
+table.foreach({ x = 10, y = 20 }, function(k, v)
+  total = total + v
+end)
+_G.res_a = a.getTag()
+_G.res_b = b.getTag()
+_G.res_total = total
+''');
+      expect(rt.lastErrorMessage, isNull);
+      rt.luaState.getGlobal('res_a');
+      expect(rt.luaState.toStr(-1), equals('A'));
+      rt.luaState.pop(1);
+      rt.luaState.getGlobal('res_b');
+      expect(rt.luaState.toStr(-1), equals('B'));
+      rt.luaState.pop(1);
+      rt.luaState.getGlobal('res_total');
+      expect(rt.luaState.toInteger(-1), equals(30));
+      rt.luaState.pop(1);
+      rt.dispose();
+    });
+
+    test('Lua pre-fetches recursive HTTP require modules with ISO-8859-1 encoding',
+        () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() async {
+        await server.close(force: true);
+      });
+      server.listen((req) {
+        if (req.uri.path == '/app/main.ncl') {
+          req.response
+            ..statusCode = 200
+            ..write('''
+<ncl id="httpLuaApp">
+  <body>
+    <port id="p1" component="game"/>
+    <media id="game" src="frame/hero.lua"/>
+  </body>
+</ncl>
+''');
+        } else if (req.uri.path == '/app/frame/hero.lua') {
+          req.response
+            ..statusCode = 200
+            ..add(latin1.encode('''
+module ('hero', package.seeall)
+-- Botão principal
+local menu = require'menu'
+_G.loaded_value = menu.getMessage()
+'''));
+        } else if (req.uri.path == '/app/frame/menu.lua') {
+          req.response
+            ..statusCode = 200
+            ..add(latin1.encode('''
+module ('menu', package.seeall)
+local helper = require'helper'
+function getMessage()
+  return helper.value
+end
+'''));
+        } else if (req.uri.path == '/app/frame/helper.lua') {
+          req.response
+            ..statusCode = 200
+            ..add(latin1.encode('''
+module ('helper', package.seeall)
+value = 'ok_from_http'
+'''));
+        } else {
+          req.response.statusCode = 404;
+        }
+        req.response.close();
+      });
+
+      final doc = await NclDocument.fromSrc(
+          'http://127.0.0.1:${server.port}/app/main.ncl');
+      doc.start();
+      final game = doc.getMediaById('game') as NCLua;
+      final script = await doc.appContext.loadContent(game.uri);
+      expect(script, isNotNull);
+      await game.runtime.execute(script!);
+      expect(game.runtime.lastErrorMessage, isNull);
+      game.runtime.luaState.getGlobal('loaded_value');
+      expect(game.runtime.luaState.toStr(-1), equals('ok_from_http'));
+      game.runtime.luaState.pop(1);
+      doc.stop();
+    });
+
+    test('Lua presentation event posts area start/stop and triggers NCL links', () {
+      const xml = '''
+<ncl id="audioCtrl">
+  <head>
+    <regionBase>
+      <region id="rg1" width="100%" height="100%"/>
+    </regionBase>
+    <descriptorBase>
+      <descriptor id="dGame" region="rg1" focusIndex="luaGame"/>
+      <descriptor id="dSong" region="rg1"/>
+    </descriptorBase>
+    <connectorBase>
+      <causalConnector id="onBeginStart">
+        <simpleCondition role="onBegin"/>
+        <simpleAction role="start"/>
+      </causalConnector>
+      <causalConnector id="onEndStop">
+        <simpleCondition role="onEnd"/>
+        <simpleAction role="stop"/>
+      </causalConnector>
+      <causalConnector id="onBeginSet">
+        <simpleCondition role="onBegin"/>
+        <simpleAction role="set" value="\$newSound"/>
+      </causalConnector>
+      <causalConnector id="onEndSet">
+        <simpleCondition role="onEnd"/>
+        <simpleAction role="set" value="\$newSound"/>
+      </causalConnector>
+    </connectorBase>
+  </head>
+  <body>
+    <port id="pBody" component="game"/>
+    <media id="settings" type="application/x-ginga-settings">
+      <property name="service.currentKeyMaster" value="luaGame"/>
+    </media>
+    <media id="game" src="hero.lua" descriptor="dGame">
+      <area id="songPlay"/>
+      <area id="songMute"/>
+    </media>
+    <media id="song" src="song.mp3" descriptor="dSong">
+      <property name="soundLevel" value="1"/>
+    </media>
+    <link xconnector="onBeginStart">
+      <bind component="game" interface="songPlay" role="onBegin"/>
+      <bind component="song" role="start"/>
+    </link>
+    <link xconnector="onEndStop">
+      <bind component="game" interface="songPlay" role="onEnd"/>
+      <bind component="song" role="stop"/>
+    </link>
+    <link xconnector="onBeginSet">
+      <bind component="game" interface="songMute" role="onBegin"/>
+      <bind component="song" interface="soundLevel" role="set">
+        <bindParam name="newSound" value="0"/>
+      </bind>
+    </link>
+    <link xconnector="onEndSet">
+      <bind component="game" interface="songMute" role="onEnd"/>
+      <bind component="song" interface="soundLevel" role="set">
+        <bindParam name="newSound" value="0.8"/>
+      </bind>
+    </link>
+  </body>
+</ncl>
+''';
+      final doc = NclDocument.fromContent(xml);
+      doc.start();
+      final game = doc.getMediaById('game') as NCLua;
+      final song = doc.getMediaById('song')!;
+
+      game.runtime.execute('''
+        event.register(function(evt)
+          if evt.class == 'key' and evt.type == 'press' then
+            _G.last_cursor = evt.key
+          end
+        end)
+      ''');
+
+      doc.handleKey('DOWN');
+      game.runtime.luaState.getGlobal('last_cursor');
+      expect(game.runtime.luaState.toStr(-1), equals('CURSOR_DOWN'));
+      game.runtime.luaState.pop(1);
+
+      expect(song.getMainState(), equals(NclStateType.sleeping));
+
+      game.runtime.execute('''
+        event.post{ class = 'ncl', type = 'presentation', label = 'songPlay', action = 'start' }
+      ''');
+      expect(song.getMainState(), equals(NclStateType.occurring));
+
+      game.runtime.execute('''
+        event.post{ class = 'ncl', type = 'presentation', label = 'songMute', action = 'start' }
+      ''');
+      expect(doc.getPropertyValue(song, 'soundLevel'), equals('0'));
+
+      game.runtime.execute('''
+        event.post{ class = 'ncl', type = 'presentation', label = 'songMute', action = 'stop' }
+      ''');
+      expect(doc.getPropertyValue(song, 'soundLevel'), equals('0.8'));
+
+      game.runtime.execute('''
+        event.post{ class = 'ncl', type = 'presentation', label = 'songPlay', action = 'stop' }
+      ''');
+      expect(song.getMainState(), equals(NclStateType.sleeping));
+      doc.stop();
+    });
   });
 }

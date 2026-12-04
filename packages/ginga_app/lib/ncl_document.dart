@@ -41,6 +41,7 @@ class NclDocument extends BaseGingaApp {
 
   NclParser? parser;
   late final NclScheduler scheduler = NclScheduler(this);
+  final Set<Media> _pendingChangedMedia = {};
   Users get users => gingacc.config.users;
   GingaConfig get config => gingacc.config;
   final Map<String, UserProfileQuery> _loadedProfiles = {};
@@ -1333,7 +1334,8 @@ class NclDocument extends BaseGingaApp {
   }
 
   Set<Media> tick([int incrementMs = 0, int stepMs = 100]) {
-    final res = scheduler.tick(incrementMs, stepMs);
+    final res = <Media>{..._pendingChangedMedia, ...scheduler.tick(incrementMs, stepMs)};
+    _pendingChangedMedia.clear();
     _initInitialFocus();
     if (res.isNotEmpty) {
       checkpointToGingaCC();
@@ -1641,13 +1643,13 @@ class NclDocument extends BaseGingaApp {
   void handleKeyRelease(String keyCode) {
     final keyUpper = NclKeys.normalizeKey(keyCode);
     scheduler.stackKeyAction('release', keyUpper);
-    scheduler.tick(0);
+    _pendingChangedMedia.addAll(scheduler.tick(0));
   }
 
   bool handleKey(String keyCode) {
     final keyUpper = NclKeys.normalizeKey(keyCode);
     scheduler.stackKeyAction('press', keyUpper);
-    scheduler.tick(0);
+    _pendingChangedMedia.addAll(scheduler.tick(0));
     try {
       for (final plugin in GetIt.instance.getAll<NclKeyPlugin>()) {
         if (plugin.onKey(keyUpper, 'press', this)) {

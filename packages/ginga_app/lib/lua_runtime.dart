@@ -121,6 +121,36 @@ String luaPatternToDartRegex(String p) {
   return sb.toString();
 }
 
+String _rewriteLua51ModuleCalls(String code) {
+  return code.replaceAllMapped(
+    RegExp(
+      r'^([ \t]*)module([ \t]*(?:\([^)\r\n]*\)|"[^"\r\n]*"|\x27[^\x27\r\n]*\x27))',
+      multiLine: true,
+    ),
+    (m) => '${m.group(1)}local _ENV = module${m.group(2)}',
+  );
+}
+
+const Set<String> _builtinLuaModules = {
+  'event',
+  'dir',
+  'pbds',
+  'charset',
+  'network',
+  'zip',
+  'bit32',
+  'buffer',
+  'math',
+  'string',
+  'table',
+  'os',
+  'io',
+  'coroutine',
+  'debug',
+  'package',
+  'utf8',
+};
+
 class NCLuaRuntime {
   late LuaState _lua;
   final NclDocument document;
@@ -131,6 +161,7 @@ class NCLuaRuntime {
   int _nextTimerId = 1;
   final Map<int, _LuaZipHandle> _openZips = {};
   int _nextZipId = 1;
+  final Map<String, String> _preloadedModules = {};
   final int _startTime = DateTime.now().millisecondsSinceEpoch;
   int Function()? uptimeProvider;
   void Function(Map<String, dynamic> event)? onPostNclEvent;
@@ -156,11 +187,46 @@ class NCLuaRuntime {
   void _setupDocumentBindings() {
     final previousOnPost = onPostNclEvent;
     onPostNclEvent = (evt) {
-      if (evt['class'] == 'ncl' && evt['type'] == 'attribution') {
-        final name = evt['name'] as String?;
-        final value = evt['value']?.toString() ?? '';
-        if (name != null) {
-          media.setPropertyValue(name, value);
+      if (evt['class'] == 'ncl') {
+        final type = evt['type']?.toString();
+        if (type == 'attribution') {
+          final name = evt['name'] as String?;
+          final value = evt['value']?.toString() ?? '';
+          if (name != null) {
+            media.setPropertyValue(name, value);
+          }
+        } else if (type == 'presentation') {
+          final actionStr = evt['action']?.toString();
+          final label = evt['label']?.toString();
+          final targetEvt = (label != null && label.isNotEmpty)
+              ? media.getAreaNclEvent(label)
+              : media.getMainNclEvent();
+          NclActionType? nclAction;
+          switch (actionStr) {
+            case 'start':
+              nclAction = NclActionType.start;
+              break;
+            case 'stop':
+              nclAction = NclActionType.stop;
+              break;
+            case 'pause':
+              nclAction = NclActionType.pause;
+              break;
+            case 'resume':
+              nclAction = NclActionType.resume;
+              break;
+            case 'abort':
+              nclAction = NclActionType.abort;
+              break;
+          }
+          if (nclAction != null) {
+            document.scheduler.stackNclAction(targetEvt, nclAction);
+            if (document.onStateChanged != null) {
+              document.onStateChanged!.call();
+            } else {
+              document.tick(0);
+            }
+          }
         }
       }
       previousOnPost?.call(evt);
@@ -235,7 +301,8 @@ class NCLuaRuntime {
     });
 
     _lua.register("_event_timer", (LuaState ls) {
-      final time = ls.toInteger(1);
+      final rawTime = ls.toNumber(1);
+      final time = rawTime.isFinite ? rawTime.round().clamp(0, 0x7FFFFFFF) : 0;
       if (ls.isFunction(2)) {
         ls.pushValue(2);
         final refId = ls.ref(luaRegistryIndex);
@@ -293,12 +360,36 @@ class NCLuaRuntime {
 
     _lua.register("_file_load", (LuaState ls) {
       final path = ls.toStr(-1) ?? "";
+      final preloaded = _preloadedModules[path];
+      if (preloaded != null) {
+        ls.pushString(preloaded);
+        return 1;
+      }
       final effectiveBase = (src != null && src!.isNotEmpty)
           ? src
           : (document.docUri?.toString() ?? document.docSrc);
       final content = document.appContext.loadContentSync(path, effectiveBase);
       if (content != null) {
         ls.pushString(content);
+        return 1;
+      }
+      ls.pushNil();
+      return 1;
+    });
+
+    _lua.register("_module_load", (LuaState ls) {
+      final path = ls.toStr(-1) ?? "";
+      final preloaded = _preloadedModules[path];
+      if (preloaded != null) {
+        ls.pushString(_rewriteLua51ModuleCalls(preloaded));
+        return 1;
+      }
+      final effectiveBase = (src != null && src!.isNotEmpty)
+          ? src
+          : (document.docUri?.toString() ?? document.docSrc);
+      final content = document.appContext.loadContentSync(path, effectiveBase);
+      if (content != null) {
+        ls.pushString(_rewriteLua51ModuleCalls(content));
         return 1;
       }
       ls.pushNil();
@@ -554,12 +645,81 @@ class NCLuaRuntime {
       return 2;
     });
 
-    _lua.doString(_ooWrapper);
+    final wrapperOk = _lua.doString(_ooWrapper);
+    if (!wrapperOk) {
+      _logger.warning("Failed to load _ooWrapper: ${_lua.toStr(-1)}");
+      _lua.pop(1);
+    }
+    final compatOk = _lua.doString(_lua51CompatWrapper);
+    if (!compatOk) {
+      _logger.warning("Failed to load _lua51CompatWrapper: ${_lua.toStr(-1)}");
+      _lua.pop(1);
+    }
+  }
+
+  Future<void> _prefetchRequiredModules(
+      String initialScript, String? effectiveBase) async {
+    final requirePattern =
+        RegExp(r'''\brequire\s*(?:\(\s*)?['"]([^'"]+)['"]''');
+    final visited = <String>{};
+    final queue = <String>[initialScript];
+    final canFetchRemote = _isWeb ||
+        isHttpUri(effectiveBase) ||
+        isHttpUri(document.docUri?.toString()) ||
+        isHttpUri(document.docSrc);
+
+    while (queue.isNotEmpty) {
+      final current = queue.removeAt(0);
+      for (final match in requirePattern.allMatches(current)) {
+        final modname = match.group(1)?.trim() ?? '';
+        if (modname.isEmpty ||
+            _builtinLuaModules.contains(modname) ||
+            !visited.add(modname)) {
+          continue;
+        }
+        final candidates = <String>[
+          '${modname.replaceAll('.', '/')}.lua',
+          '$modname.lua',
+          modname,
+        ];
+        String? foundContent;
+        for (final candidate in candidates) {
+          final existing = _preloadedModules[candidate] ??
+              document.appContext.loadContentSync(candidate, effectiveBase);
+          if (existing != null) {
+            foundContent = existing;
+            break;
+          }
+          if (canFetchRemote || isHttpUri(candidate)) {
+            final loaded =
+                await document.appContext.loadContent(candidate, effectiveBase);
+            if (loaded != null) {
+              _preloadedModules[candidate] = loaded;
+              foundContent = loaded;
+              break;
+            }
+          }
+        }
+        if (foundContent != null) {
+          queue.add(foundContent);
+        }
+      }
+    }
   }
 
   Future<void> execute(String script) async {
     try {
       final effectiveBase = _effectiveBase;
+      final canFetchRemote = _isWeb ||
+          isHttpUri(effectiveBase) ||
+          isHttpUri(document.docUri?.toString()) ||
+          isHttpUri(document.docSrc);
+      if ((canFetchRemote ||
+              script.contains('http://') ||
+              script.contains('https://')) &&
+          script.contains('require')) {
+        await _prefetchRequiredModules(script, effectiveBase);
+      }
       List<String>? toFetch;
       if (script.contains('.zip')) {
         final matches = RegExp(r'''['"]([^'"]+\.zip(?:\?[^'"]*)?)['"]''')
@@ -588,7 +748,7 @@ class NCLuaRuntime {
           }
         }
       }
-      final ok = _lua.doString(script);
+      final ok = _lua.doString(_rewriteLua51ModuleCalls(script));
       if (!ok) {
         final err = _lua.getTop() > 0 ? _lua.toStr(-1) : null;
         lastErrorMessage = err;
@@ -819,9 +979,15 @@ class NCLuaRuntime {
       };
       _pushMapAsTable(_lua, evtMap);
       try {
-        _lua.pCall(1, 0, 0);
+        final status = _lua.pCall(1, 0, 0);
+        if (status != ThreadStatus.luaOk) {
+          lastErrorMessage = _lua.toStr(-1);
+          _logger.warning("Timer callback failed: $lastErrorMessage");
+          _lua.pop(1);
+        }
       } catch (e) {
-        // ignore
+        lastErrorMessage = e.toString();
+        _logger.warning("Timer callback error: $e");
       }
       _lua.unRef(luaRegistryIndex, timer.luaCallbackRef);
     } else {
@@ -914,6 +1080,7 @@ class NCLuaRuntime {
     }
     _registeredCallbackRefs.clear();
     _openZips.clear();
+    _preloadedModules.clear();
     lastKey = null;
     lastKeyType = null;
     lastEvent = null;
@@ -1690,13 +1857,13 @@ setmetatable(settings, settings_mt)
 
 local function custom_file_searcher(modname)
     local filename = modname:gsub("%.", "/") .. ".lua"
-    local content = _file_load(filename)
+    local content = _module_load(filename)
     if not content then
         filename = modname .. ".lua"
-        content = _file_load(filename)
+        content = _module_load(filename)
     end
     if not content then
-        content = _file_load(modname)
+        content = _module_load(modname)
     end
     if content then
         local chunk, err = load(content, "@" .. filename)
@@ -2088,5 +2255,81 @@ end
 if string then
     string.match = _str_match_fixed
     string.gsub = _str_gsub_fixed
+end
+''';
+
+const String _lua51CompatWrapper = '''
+if table then
+    if not table.foreach then
+        function table.foreach(t, f)
+            for k, v in pairs(t) do
+                local r = f(k, v)
+                if r ~= nil then return r end
+            end
+        end
+    end
+    if not table.foreachi then
+        function table.foreachi(t, f)
+            for i = 1, #t do
+                local r = f(i, t[i])
+                if r ~= nil then return r end
+            end
+        end
+    end
+end
+
+package = package or {}
+if not package.seeall then
+    function package.seeall(m)
+        local mt = getmetatable(m)
+        if not mt then
+            mt = {}
+            setmetatable(m, mt)
+        end
+        mt.__index = _G
+    end
+end
+
+if not module then
+    function module(modname, ...)
+        local M = package.loaded[modname]
+        if type(M) ~= "table" then
+            local t = _G
+            local pos = 1
+            local last = modname
+            local pkg = ""
+            while true do
+                local dot = string.find(modname, ".", pos, true)
+                if not dot then
+                    last = string.sub(modname, pos)
+                    break
+                end
+                local part = string.sub(modname, pos, dot - 1)
+                pkg = pkg .. part .. "."
+                if type(t[part]) ~= "table" then
+                    t[part] = {}
+                end
+                t = t[part]
+                pos = dot + 1
+            end
+            if type(t[last]) == "table" then
+                M = t[last]
+            else
+                M = {}
+                t[last] = M
+            end
+            M._M = M
+            M._NAME = modname
+            M._PACKAGE = pkg
+            package.loaded[modname] = M
+        end
+        local opts = {...}
+        for i = 1, #opts do
+            if type(opts[i]) == "function" then
+                opts[i](M)
+            end
+        end
+        return M
+    end
 end
 ''';

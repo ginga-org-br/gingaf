@@ -187,7 +187,11 @@ class NclScheduler {
         final isCursor = _isCursorKey(keyCode);
         final keyMaster = document.currentKeyMaster;
         for (final luaNode in document.getActiveMedia().whereType<NCLua>()) {
-          if (isCursor && keyMaster != luaNode.id) {
+          final focusIdx = document.getFocusIndexForMedia(luaNode);
+          final isKeyMaster = keyMaster != null &&
+              (keyMaster == luaNode.id ||
+                  (focusIdx != null && keyMaster == focusIdx));
+          if (isCursor && !isKeyMaster) {
             continue;
           }
           luaNode.runtime.postNclEvent({
