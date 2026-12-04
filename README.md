@@ -103,7 +103,7 @@ The repository is organized as a monorepo: the root directory contains the Flutt
 
 ## Usage
 
-`gingaf` accepts a single launch target across Desktop CLI, Web GET, Mobile Intent/deep-links, and `--dart-define`: either an **`app`** path/URL (which automatically loads a sibling `ginga_config.json` if present) or a self-contained JSON5 **`config`** (inline `{...}`, `.json`/`.json5` file, URL, or `data:` URI). When passing `config`, specify `app` inside the JSON5 object.
+`gingaf` accepts a single launch target across Desktop CLI, Web GET (`?app=...`), Mobile Intent/deep-links, and `--dart-define`: either an **`app`** value — which accepts a local/catalog file path or a full HTTP/HTTPS URL (for example, `?app=https://raw.githubusercontent.com/ginga-org-br/gingaf/refs/heads/main/examples/video.ncl`) and automatically loads a sibling `ginga_config.json` if present — or a self-contained JSON5 **`config`** (inline `{...}`, `.json`/`.json5` file, URL, or `data:` URI). When passing `config`, specify `app` (path or URL) inside the JSON5 object.
 
 ### `mode` Config
 
@@ -123,13 +123,13 @@ The repository is organized as a monorepo: the root directory contains the Flutt
       <td>Native</td>
       <td>Embedded server (<code>127.0.0.1:44642</code>)</td>
       <td><strong>SSDP ANNOUNCE</strong> (UDP <code>1900</code>)</td>
-      <td><code>gingaf examples/video.ncl</code> or <code>gingaf '{mode:"appWithCcws",app:"examples/video.ncl"}'</code></td>
+      <td><code>gingaf examples/video.ncl</code>, <code>gingaf &lt;ncl_url&gt;</code>, or <code>gingaf '{mode:"appWithCcws",app:"examples/video.ncl"}'</code></td>
     </tr>
     <tr>
       <td>Web</td>
       <td>Embedded server (in-page <code>postMessage</code>)</td>
       <td>None</td>
-      <td><code>index.html?app=video.ncl</code></td>
+      <td><code>index.html?app=video.ncl</code> or <code>index.html?app=&lt;ncl_url&gt;</code></td>
     </tr>
     <tr>
       <td><code>ccwsOnly</code></td>
@@ -195,7 +195,7 @@ The repository is organized as a monorepo: the root directory contains the Flutt
     </tr>
     <tr>
       <td>Web</td>
-      <td><code>/playground/</code> or <code>index.html?config={playground:true}</code></td>
+      <td><code>/playground/</code>, <code>/playground/?app=&lt;path_or_url&gt;</code>, or <code>index.html?config={playground:true}</code></td>
     </tr>
     <tr>
       <th colspan="4" align="left"><code>remoteDevicesEmbedded</code></th>
