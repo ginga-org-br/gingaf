@@ -51,6 +51,18 @@
                 "main.lua"
             ]
         },
+        "ginga_hero": {
+            "mainFile": "https://raw.githubusercontent.com/ginga-org-br/ginga-ncl-apps-community/main/ginga-hero/main.ncl",
+            "type": "NCL",
+            "category": "lua",
+            "description": "GingaHero rhythm guitar game (NCL + Lua)",
+            "otherEditbleFiles": [
+                "frame/hero.lua",
+                "frame/menu.lua",
+                "frame/engine.lua",
+                "frame/musica.lua"
+            ]
+        },
         "image_dur": {
             "mainFile": "image_with_dur.ncl",
             "type": "NCL",

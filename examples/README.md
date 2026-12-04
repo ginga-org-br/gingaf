@@ -6,7 +6,7 @@ This directory showcases Ginga-NCL and Ginga-HTML5 applications
 
 ## Runing examples from local
 
-See [BUILD.md](../BUILD.md) to `make run-example app=APP_NAME` and run applications.
+See [BUILD.md](../BUILD.md) to run applications with `make run-example app=<APP_NAME_OR_URL>` (local example path or HTTP/HTTPS URL).
 
 ## Runing examples from Playground
 
