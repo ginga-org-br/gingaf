@@ -26,6 +26,38 @@ if [ ! -d "$CMDLINE_DIR" ]; then
     rm -rf "$TEMP_ZIP" "$TEMP_EXTRACT"
 fi
 
+echo "Configuring ANDROID_HOME and PATH..."
+PLATFORM_TOOLS_DIR="$ANDROID_HOME/platform-tools"
+export ANDROID_HOME
+export PATH="$CMDLINE_DIR/bin:$PLATFORM_TOOLS_DIR:$PATH"
+
+PROFILE_FILES=()
+for rc in "$HOME/.bashrc" "$HOME/.zshrc" "$HOME/.profile"; do
+    if [ -f "$rc" ]; then
+        PROFILE_FILES+=("$rc")
+    fi
+done
+if [ "${#PROFILE_FILES[@]}" -eq 0 ]; then
+    if [ "$(uname -s)" = "Darwin" ]; then
+        PROFILE_FILES=("$HOME/.zshrc")
+    else
+        PROFILE_FILES=("$HOME/.bashrc")
+    fi
+fi
+
+for rc in "${PROFILE_FILES[@]}"; do
+    touch "$rc"
+    if ! grep -Fq "export ANDROID_HOME=" "$rc"; then
+        printf '\nexport ANDROID_HOME="%s"\n' "$ANDROID_HOME" >> "$rc"
+    fi
+    if ! grep -Fq "$CMDLINE_DIR/bin" "$rc" && ! grep -Fq '$ANDROID_HOME/cmdline-tools/latest/bin' "$rc"; then
+        printf 'export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"\n' >> "$rc"
+    fi
+    if ! grep -Fq "$PLATFORM_TOOLS_DIR" "$rc" && ! grep -Fq '$ANDROID_HOME/platform-tools' "$rc"; then
+        printf 'export PATH="$ANDROID_HOME/platform-tools:$PATH"\n' >> "$rc"
+    fi
+done
+
 SDKMANAGER="$CMDLINE_DIR/bin/sdkmanager"
 AVDMANAGER="$CMDLINE_DIR/bin/avdmanager"
 

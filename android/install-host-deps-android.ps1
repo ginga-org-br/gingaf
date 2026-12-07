@@ -37,11 +37,25 @@ Write-Host "Configuring ANDROID_HOME and PATH..."
 [System.Environment]::SetEnvironmentVariable("ANDROID_HOME", $androidDir, [System.EnvironmentVariableTarget]::User)
 $userPath = [System.Environment]::GetEnvironmentVariable("Path", [System.EnvironmentVariableTarget]::User)
 $binPath = "$cmdlineToolsDir\bin"
-if ($userPath -notlike "*$binPath*") {
-    [System.Environment]::SetEnvironmentVariable("Path", "$userPath;$binPath", [System.EnvironmentVariableTarget]::User)
+$platformToolsPath = "$androidDir\platform-tools"
+$pathEntries = @()
+if ($userPath) {
+    $pathEntries = @($userPath.Split(';') | Where-Object { $_ -ne '' })
+}
+$updatedUserPath = $false
+foreach ($entry in @($binPath, $platformToolsPath)) {
+    $normalized = $entry.TrimEnd('\')
+    $exists = $pathEntries | Where-Object { $_.TrimEnd('\') -ieq $normalized }
+    if (-not $exists) {
+        $pathEntries += $entry
+        $updatedUserPath = $true
+    }
+}
+if ($updatedUserPath) {
+    [System.Environment]::SetEnvironmentVariable("Path", ($pathEntries -join ';'), [System.EnvironmentVariableTarget]::User)
 }
 $env:ANDROID_HOME = $androidDir
-$env:Path = "$binPath;$env:Path"
+$env:Path = "$binPath;$platformToolsPath;$env:Path"
 
 $sdkmanager = "$cmdlineToolsDir\bin\sdkmanager.bat"
 $avdmanager = "$cmdlineToolsDir\bin\avdmanager.bat"
