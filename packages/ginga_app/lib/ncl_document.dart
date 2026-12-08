@@ -1491,6 +1491,35 @@ class NclDocument extends BaseGingaApp {
     return descEl is Descriptor ? descEl : null;
   }
 
+  Transition? getTransitionById(String id) {
+    final trimmed = id.trim();
+    if (trimmed.isEmpty) return null;
+    final el = getElementById(trimmed);
+    return el is Transition ? el : null;
+  }
+
+  List<Transition> getTransitionsForAttribute(String? rawIds) {
+    if (rawIds == null || rawIds.trim().isEmpty) return const [];
+    final results = <Transition>[];
+    for (final part in rawIds.split(';')) {
+      final t = getTransitionById(part);
+      if (t != null) results.add(t);
+    }
+    return results;
+  }
+
+  List<Transition> getTransInForMedia(Media media) {
+    final raw =
+        media.rawAttributes['transIn'] ?? getDescriptorForMedia(media)?.transIn;
+    return getTransitionsForAttribute(raw);
+  }
+
+  List<Transition> getTransOutForMedia(Media media) {
+    final raw = media.rawAttributes['transOut'] ??
+        getDescriptorForMedia(media)?.transOut;
+    return getTransitionsForAttribute(raw);
+  }
+
   RegionBase? getRegionBaseForMedia(Media media) {
     final desc = getDescriptorForMedia(media);
     final regionId = desc?.region;
