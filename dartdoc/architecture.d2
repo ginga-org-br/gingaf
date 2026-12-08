@@ -58,6 +58,16 @@ classes: {
       font-size: 14
     }
   }
+  ui_sub: {
+    height: 34
+    style: {
+      fill: "#ddd6fe"
+      stroke: "#7c3aed"
+      font-color: "#3b0764"
+      border-radius: 4
+      font-size: 13
+    }
+  }
   core_sub: {
     height: 34
     style: {
@@ -82,12 +92,16 @@ deployments: {
 
   ext: {
     class: invisible
-    grid-columns: 3
+    grid-columns: 4
     grid-gap: 8
 
-    ginga_node: "ginga-node" {
+    jsdelivr: "jsDelivr" {
       class: external
-      width: 160
+      width: 76
+    }
+    nodejs: "Node.js" {
+      class: external
+      width: 76
     }
     ginga_code: "ginga-code" {
       class: external
@@ -140,7 +154,7 @@ flutter_layer: "Flutter" {
     grid-columns: 1
     grid-gap: 8
 
-    gingaf: "gingaf" {
+    gingaf: "ginga.dart" {
       class: host_pkg
       width: 496
     }
@@ -148,20 +162,52 @@ flutter_layer: "Flutter" {
 
   r2: {
     class: invisible
-    grid-columns: 3
+    grid-columns: 2
     grid-gap: 8
 
     playground: "playground" {
-      class: ui_pkg
-      width: 160
+      label.near: top-center
+      style: {
+        fill: "#ede9fe"
+        stroke: "#7c3aed"
+        font-color: "#3b0764"
+        bold: true
+        border-radius: 4
+        font-size: 14
+      }
+      grid-columns: 2
+      grid-gap: 8
+
+      monaco_editor: "MonacoEditor" {
+        class: ui_sub
+        width: 122
+      }
+      lsp_dsp: "LSP/DSP" {
+        class: ui_sub
+        width: 98
+      }
     }
-    plugins: "plugins" {
-      class: ui_pkg
-      width: 160
-    }
-    nclui: "nclui" {
-      class: ui_pkg
-      width: 160
+    ginga_appui: "ginga_appui" {
+      label.near: top-center
+      style: {
+        fill: "#ede9fe"
+        stroke: "#7c3aed"
+        font-color: "#3b0764"
+        bold: true
+        border-radius: 4
+        font-size: 14
+      }
+      grid-columns: 2
+      grid-gap: 8
+
+      webview: "webview" {
+        class: ui_sub
+        width: 96
+      }
+      mediakit_view: "mediakit view" {
+        class: ui_sub
+        width: 124
+      }
     }
   }
 }
@@ -181,7 +227,7 @@ dart_layer: "Pure Dart" {
   grid-columns: 2
   grid-gap: 8
 
-  ncldoc: "ncldoc" {
+  ginga_app: "ginga_app" {
     label.near: top-center
     style: {
       fill: "#dcfce7"
@@ -214,12 +260,16 @@ dart_layer: "Pure Dart" {
       border-radius: 4
       font-size: 14
     }
-    grid-columns: 1
+    grid-columns: 2
     grid-gap: 8
 
     ccws: "CCWS" {
       class: core_sub
-      width: 144
+      width: 68
+    }
+    rdws: "RDWS" {
+      class: core_sub
+      width: 68
     }
   }
 }

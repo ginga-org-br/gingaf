@@ -3,13 +3,11 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 [![Documentation](https://img.shields.io/badge/docs-ginga.org.br-blue.svg)](https://ginga-org-br.github.io/gingaf/docs)
 
-`gingaf` is an MIT-licensed, multi-platform implementation of the interactive TV middleware Ginga standardised by ITU-T and SBTVD.
-
-You can use `gingaf` to develop Ginga applications on the web or desktop using the its `ginga-playground` (hosted at [ginga.org.br/gingaf/playground](https://ginga.org.br/gingaf/playground)), or on desktop with the Visual Studio Code extension [ginga-code](https://github.com/ginga-org-br/ginga-code).
+`gingaf` is a multi-platform implementation (desktop, mobile, jsDelivr, Node.js) of the Ginga TV middleware. You can use the hosted [ginga.org.br/gingaf/playground](https://ginga.org.br/gingaf/playground) for web development or the Visual Studio Code extension [ginga-code](https://github.com/ginga-org-br/ginga-code) for desktop development.
 
 ## Architecture
 
-The repository is organized as a monorepo: the root directory contains the Flutter host application, alongside `packages/gingacc` (configuration, users, and CCWS), `packages/ginga_app` (NCL headless execution engine), `packages/ginga_appui` (NCL and visual widgets), `packages/plugins` (media and rule plugins), `packages/playground` (built-in editor, catalog, LSP, and DAP), `packages/testbed_mqtt` (opt-in testbed MQTT telemetry bridge), and `node` (npm distribution package).
+The repository is organized as a monorepo: the root directory contains the Flutter host application, alongside `packages/gingacc` (configuration, users, and CCWS), `packages/ginga_app` (headless execution engine), `packages/ginga_appui` (visual widgets),  `packages/playground` (built-in editor, catalog, LSP, and DAP), and `js` (`@ginga-org-br/gingaf` jsDelivr and Node.js distribution package).
 
 <img src="dartdoc/architecture.svg" width="480">
 
