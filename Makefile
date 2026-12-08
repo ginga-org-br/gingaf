@@ -2,7 +2,7 @@ MAKEFLAGS += -s --no-print-directory
 .DEFAULT_GOAL := help
 $(if $(filter Windows_NT,$(OS)),$(if $(shell where printf 2>nul),,$(error coreutils is not installed. Please run: winget install coreutils)))
 
-.PHONY: help deps deps-js deps-host deps-android format build build-web build-js build-android release release-web release-android publish publish-npm-dry-run publish-npm package-js test test-js test-linux-distros dartdoc clean run-example run-playground-web serve-cdn run-playground-desktop deploy-folder integration_test
+.PHONY: help deps deps-js deps-host deps-android format build build-web build-js build-android release release-web release-android publish publish-npm-dry-run publish-npm package-js test test-js test-linux-distros dartdoc clean run-example run-playground-web serve-cdn run-playground-desktop integration_test
 
 BASE_HREF ?= /
 CDN_PORT ?= 5174
@@ -163,12 +163,6 @@ serve-cdn: build-js
 
 run-playground-desktop: deps
 	flutter run --release --no-pub -d $(DEVICE) --dart-define='GINGA_CONFIG={playground:true}' || true
-
-deploy-folder: build-web
-	$(if $(strip $(GINGA_ORG_DEPLOY)),,$(error GINGA_ORG_DEPLOY environment variable is not set))
-	mkdir -p $(GINGA_ORG_DEPLOY)/gingaf
-	rsync -av --delete --delete-excluded --exclude='examples' --exclude='catalog.json' build/web/ $(GINGA_ORG_DEPLOY)/gingaf/
-	rm -rf $(GINGA_ORG_DEPLOY)/gingaf/examples $(GINGA_ORG_DEPLOY)/gingaf/catalog.json
 
 clean:
 	flutter clean
