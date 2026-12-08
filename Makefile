@@ -2,7 +2,7 @@ MAKEFLAGS += -s --no-print-directory
 .DEFAULT_GOAL := help
 $(if $(filter Windows_NT,$(OS)),$(if $(shell where printf 2>nul),,$(error coreutils is not installed. Please run: winget install coreutils)))
 
-.PHONY: help deps deps-js deps-host deps-android format build build-web build-js build-android release release-web release-android publish publish-npm-dry-run publish-npm package-js test test-js test-linux-distros dartdoc clean run-example run-playground-web serve-cdn run-playground-desktop integration_test
+.PHONY: help deps deps-js deps-host deps-android lint format build build-web build-js build-android release release-web release-android publish publish-npm-dry-run publish-npm package-js test test-js test-linux-distros dartdoc clean run-example run-playground-web serve-cdn run-playground-desktop integration_test
 
 BASE_HREF ?= /
 CDN_PORT ?= 5174
@@ -44,7 +44,8 @@ help:
 		"  deps-js                                      Install Node.js dependencies for npm/jsDelivr bundle" \
 		"  deps-host                                    Install host OS dependencies" \
 		"  deps-android                                 Install Android SDK and emulator dependencies" \
-		"  format                                       Format Dart code across workspace" \
+		"  lint                                         Run static analysis across workspace" \
+		"  format                                       Check Dart code formatting across workspace" \
 		"  build                                        Build application for current host OS" \
 		"  build-web                                    Build application for web" \
 		"  build-js                                     Build npm and jsDelivr web distribution in dist/" \
@@ -129,8 +130,11 @@ test-linux-distros:
 test:
 	flutter test test packages/gingacc/test packages/ginga_app/test packages/ginga_appui/test packages/plugins/test packages/playground/test packages/testbed_mqtt/test --no-pub
 
+lint:
+	flutter analyze --no-pub
+
 format:
-	dart format .
+	dart format --output=none --set-exit-if-changed .
 
 integration_test:
 	flutter test --no-pub integration_test -d $(DEVICE)

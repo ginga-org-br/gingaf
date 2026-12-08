@@ -296,7 +296,7 @@ if (isDirectRun) {
   const { cdnOnly, hostPort, cdnPort } = parseCliArgs(process.argv.slice(2));
   const runner = cdnOnly
     ? startCdnServer(cdnPort).then(({ cdnPort: p }) => {
-        console.log(`GINGAF_CDN_READY=http://127.0.0.1:${p}/gingaf.min.js`);
+        console.log(`GINGAF_CDN=http://127.0.0.1:${p}/gingaf.min.js`);
       })
     : startServers(hostPort, cdnPort);
   runner.catch((err) => {
