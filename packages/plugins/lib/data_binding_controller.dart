@@ -23,7 +23,7 @@ enum ScrollDirectionMode {
   }
 }
 
-enum SelectorKind { row, column, literalIndex, field }
+enum SelectorKind { row, column, focusRow, focusColumn, literalIndex, field }
 
 class BindingSelector {
   final SelectorKind kind;
@@ -37,6 +37,16 @@ class BindingSelector {
 
   const BindingSelector.column()
       : kind = SelectorKind.column,
+        literalIndex = null,
+        fieldName = null;
+
+  const BindingSelector.focusRow()
+      : kind = SelectorKind.focusRow,
+        literalIndex = null,
+        fieldName = null;
+
+  const BindingSelector.focusColumn()
+      : kind = SelectorKind.focusColumn,
         literalIndex = null,
         fieldName = null;
 
@@ -75,6 +85,12 @@ class BindingExpression {
 
   bool get usesRow => selectors.any((s) => s.kind == SelectorKind.row);
   bool get usesColumn => selectors.any((s) => s.kind == SelectorKind.column);
+  bool get usesFocusRow =>
+      selectors.any((s) => s.kind == SelectorKind.focusRow);
+  bool get usesFocusColumn =>
+      selectors.any((s) => s.kind == SelectorKind.focusColumn);
+  bool get usesFocusOnly =>
+      (usesFocusRow || usesFocusColumn) && !usesRow && !usesColumn;
 
   static bool isDynamicExpression(String? src) {
     if (src == null) return false;
@@ -143,6 +159,10 @@ class BindingExpression {
           selectors.add(const BindingSelector.row());
         } else if (token == 'column' || token == 'col') {
           selectors.add(const BindingSelector.column());
+        } else if (token == 'focusRow') {
+          selectors.add(const BindingSelector.focusRow());
+        } else if (token == 'focusColumn' || token == 'focusCol') {
+          selectors.add(const BindingSelector.focusColumn());
         } else {
           final idx = int.tryParse(token);
           if (idx == null || idx < 0) {
@@ -189,6 +209,8 @@ class BindingExpression {
     Map<String, dynamic> dataContext, {
     required int row,
     required int column,
+    int? focusRow,
+    int? focusColumn,
   }) {
     if (!isDynamic) return rawSource;
     dynamic current = dataContext[rootIdentifier];
@@ -202,6 +224,12 @@ class BindingExpression {
           break;
         case SelectorKind.column:
           current = _indexInto(current, column);
+          break;
+        case SelectorKind.focusRow:
+          current = _indexInto(current, focusRow ?? row);
+          break;
+        case SelectorKind.focusColumn:
+          current = _indexInto(current, focusColumn ?? column);
           break;
         case SelectorKind.literalIndex:
           current = _indexInto(current, selector.literalIndex!);
@@ -222,9 +250,17 @@ class BindingExpression {
     Map<String, dynamic> dataContext, {
     required int row,
     required int column,
+    int? focusRow,
+    int? focusColumn,
     String fallback = '',
   }) {
-    final val = evaluate(dataContext, row: row, column: column);
+    final val = evaluate(
+      dataContext,
+      row: row,
+      column: column,
+      focusRow: focusRow,
+      focusColumn: focusColumn,
+    );
     if (val == null) return fallback;
     return '$prefix$val$suffix';
   }
@@ -457,6 +493,12 @@ class DataBindingController extends ChangeNotifier {
   int _focusedCol = 0;
   int _viewportRowStart = 0;
   int _viewportColStart = 0;
+  int _lastViewportRowDelta = 0;
+  int _lastViewportColDelta = 0;
+  int _lastFocusRowDelta = 0;
+  int _lastFocusColDelta = 0;
+  int _navigationEpoch = 0;
+  final Map<int, int> _lastRowColDeltas = {};
 
   late List<int> _rowColOffsets;
 
@@ -523,6 +565,13 @@ class DataBindingController extends ChangeNotifier {
   int get focusedCol => _focusedCol;
   int get viewportRowStart => _viewportRowStart;
   int get viewportColStart => _viewportColStart;
+  int get lastViewportRowDelta => _lastViewportRowDelta;
+  int get lastViewportColDelta => _lastViewportColDelta;
+  int get lastFocusRowDelta => _lastFocusRowDelta;
+  int get lastFocusColDelta => _lastFocusColDelta;
+  int get navigationEpoch => _navigationEpoch;
+  int lastColDeltaForRow(int row) =>
+      _lastRowColDeltas[row] ?? _lastViewportColDelta;
   bool get hasLoadedExternalData => _externalDataLoaded || _data.isNotEmpty;
   bool get isLoadingExternalData => _externalDataLoading;
 
@@ -824,27 +873,38 @@ class DataBindingController extends ChangeNotifier {
 
   bool handleKey(String rawKey) {
     final key = rawKey.trim().toUpperCase();
+    final prevFocusedRow = _focusedRow;
+    final prevFocusedCol = _focusedCol;
+    final prevViewportRow = _viewportRowStart;
+    final prevViewportCol = _viewportColStart;
+    final prevRowOffset = rowColOffsetForRow(_focusedRow);
     bool changed = false;
+    int keyDirRow = 0;
+    int keyDirCol = 0;
 
     switch (key) {
       case 'CURSOR_RIGHT':
       case 'ARROWRIGHT':
       case 'RIGHT':
+        keyDirCol = 1;
         changed = _stepRight();
         break;
       case 'CURSOR_LEFT':
       case 'ARROWLEFT':
       case 'LEFT':
+        keyDirCol = -1;
         changed = _stepLeft();
         break;
       case 'CURSOR_DOWN':
       case 'ARROWDOWN':
       case 'DOWN':
+        keyDirRow = 1;
         changed = _stepDown();
         break;
       case 'CURSOR_UP':
       case 'ARROWUP':
       case 'UP':
+        keyDirRow = -1;
         changed = _stepUp();
         break;
       case 'ENTER':
@@ -857,6 +917,28 @@ class DataBindingController extends ChangeNotifier {
     }
 
     if (changed) {
+      _lastFocusRowDelta = _focusedRow != prevFocusedRow
+          ? (keyDirRow != 0 ? keyDirRow : (_focusedRow - prevFocusedRow).sign)
+          : 0;
+      _lastFocusColDelta = _focusedCol != prevFocusedCol
+          ? (keyDirCol != 0 ? keyDirCol : (_focusedCol - prevFocusedCol).sign)
+          : 0;
+      _lastViewportRowDelta = _viewportRowStart != prevViewportRow
+          ? (keyDirRow != 0
+              ? keyDirRow
+              : (_viewportRowStart - prevViewportRow).sign)
+          : 0;
+      _lastViewportColDelta = _viewportColStart != prevViewportCol
+          ? (keyDirCol != 0
+              ? keyDirCol
+              : (_viewportColStart - prevViewportCol).sign)
+          : 0;
+      final newRowOffset = rowColOffsetForRow(_focusedRow);
+      if (keyDirCol != 0) {
+        _lastRowColDeltas[_focusedRow] =
+            newRowOffset != prevRowOffset ? keyDirCol : 0;
+      }
+      _navigationEpoch++;
       _rebindVisibleViewport();
       notifyListeners();
     }
@@ -1055,17 +1137,20 @@ class DataBindingController extends ChangeNotifier {
   }
 
   void _rebindVisibleViewport() {
-    final maxR = math.min(totalRows, _viewportRowStart + visibleRows);
-    for (int r = _viewportRowStart; r < maxR; r++) {
+    final buf = math.max(0, _bufferSlots);
+    final minR = math.max(0, _viewportRowStart - buf);
+    final maxR = math.min(totalRows, _viewportRowStart + visibleRows + buf);
+    for (int r = minR; r < maxR; r++) {
       final rowColStart =
           (hasIndependentRowHorizontalScroll && r < _rowColOffsets.length)
               ? _rowColOffsets[r]
               : _viewportColStart;
+      final minC = math.max(0, rowColStart - buf);
       final maxC = math.min(
         totalColumnsForRow(r),
-        rowColStart + visibleColumns,
+        rowColStart + visibleColumns + buf,
       );
-      for (int c = rowColStart; c < maxC; c++) {
+      for (int c = minC; c < maxC; c++) {
         final slot = slotPool.acquireSlot(r, c);
         slot.bind(
           logicalRow: r,

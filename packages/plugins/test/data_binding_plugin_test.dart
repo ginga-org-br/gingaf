@@ -828,4 +828,260 @@ return data
       },
     );
   });
+
+  group('Netflix-style transIn/transOut and bufferSlots Transitions', () {
+    test('parses and evaluates focusRow and focusColumn selectors', () {
+      final expr = BindingExpression.parse('{video[focusRow][focusColumn]}');
+      expect(expr.isDynamic, isTrue);
+      expect(expr.usesFocusRow, isTrue);
+      expect(expr.usesFocusColumn, isTrue);
+      expect(expr.usesFocusOnly, isTrue);
+      expect(expr.usesRow, isFalse);
+      expect(expr.usesColumn, isFalse);
+
+      final data = <String, dynamic>{
+        'video': [
+          ['v00.mp4', 'v01.mp4'],
+          ['v10.mp4', 'v11.mp4'],
+        ],
+      };
+      expect(
+        expr.evaluateAsString(data, row: 0, column: 0, focusRow: 1, focusColumn: 1),
+        equals('v11.mp4'),
+      );
+    });
+
+    test('resolves axis-specific semicolon-separated transIn and transOut specs',
+        () {
+      final heroCandidates = [
+        File('../../examples/data-binding/hero_carousel.ncl'),
+        File('examples/data-binding/hero_carousel.ncl'),
+      ];
+      final heroXml =
+          heroCandidates.firstWhere((f) => f.existsSync()).readAsStringSync();
+      final doc = NclDocument.fromContent(heroXml, appSrc: 'hero_carousel.ncl');
+      doc.start();
+      doc.tick(100);
+
+      final movie = doc.getMediaById('movie')!;
+      final video = doc.getMediaById('videoPlayer')!;
+
+      final movieTransIn =
+          NclTransitionSpec.resolveList(doc, movie, isOut: false);
+      expect(movieTransIn.length, equals(2));
+
+      final hSpec = NclTransitionSpec.pickForAxis(movieTransIn, Axis.horizontal);
+      final vSpec = NclTransitionSpec.pickForAxis(movieTransIn, Axis.vertical);
+      expect(hSpec?.id, equals('tSlideH'));
+      expect(hSpec?.isWipe, isTrue);
+      expect(hSpec?.duration, equals(const Duration(milliseconds: 180)));
+      expect(vSpec?.id, equals('tSlideV'));
+      expect(vSpec?.isWipe, isTrue);
+
+      final videoTransIn =
+          NclTransitionSpec.resolveList(doc, video, isOut: false);
+      expect(videoTransIn.length, equals(1));
+      expect(videoTransIn.first.id, equals('tReuseFade'));
+      expect(videoTransIn.first.isFade, isTrue);
+      expect(videoTransIn.first.duration, equals(const Duration(milliseconds: 200)));
+
+      doc.stop();
+    });
+
+    testWidgets(
+      'carousel slides smoothly forward and backward using bufferSlots and pushWipe transIn/transOut',
+      (tester) async {
+        final heroCandidates = [
+          File('../../examples/data-binding/hero_carousel.ncl'),
+          File('examples/data-binding/hero_carousel.ncl'),
+        ];
+        final luaCandidates = [
+          File('../../examples/data-binding/hero_carousel.lua'),
+          File('examples/data-binding/hero_carousel.lua'),
+        ];
+        final heroXml =
+            heroCandidates.firstWhere((f) => f.existsSync()).readAsStringSync();
+        final heroLua =
+            luaCandidates.firstWhere((f) => f.existsSync()).readAsStringSync();
+        final parsedData = DataBindingLuaRuntime().execute(heroLua);
+
+        final doc =
+            NclDocument.fromContent(heroXml, appSrc: 'hero_carousel.ncl');
+        doc.start();
+        doc.tick(100);
+
+        final movieMedia = doc.getMediaById('movie')!;
+        final ctrl = DataBindingMediaPlugin.obtainController(
+          document: doc,
+          media: movieMedia,
+          explicitContextId: 'catalog',
+          initialData: parsedData,
+        );
+
+        final movieWidget = NclWidget.createMediaWidget(
+          media: movieMedia,
+          document: doc,
+        )!;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 1280,
+                height: 720,
+                child: Stack(children: [movieWidget]),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final viewportRect = tester.getRect(find.byWidget(movieWidget));
+        final initialCard1Dx = tester.getTopLeft(find.text('action1.png')).dx;
+        final initialCard5Dx = tester.getTopLeft(find.text('action5.png')).dx;
+        expect(initialCard5Dx, greaterThanOrEqualTo(viewportRect.right));
+
+        doc.handleKey('RIGHT');
+        doc.handleKey('RIGHT');
+        doc.handleKey('RIGHT');
+        doc.handleKey('RIGHT');
+        expect(ctrl.rowColOffsetForRow(0), equals(1));
+        expect(ctrl.lastColDeltaForRow(0), equals(1));
+
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 90));
+        final midForwardCard5Dx =
+            tester.getTopLeft(find.text('action5.png')).dx;
+        expect(midForwardCard5Dx, lessThan(initialCard5Dx));
+        expect(midForwardCard5Dx, greaterThan(viewportRect.right - viewportRect.width / 4));
+
+        await tester.pumpAndSettle();
+        final settledCard5Dx = tester.getTopLeft(find.text('action5.png')).dx;
+        final settledCard1Dx = tester.getTopLeft(find.text('action1.png')).dx;
+        expect(settledCard5Dx, lessThan(viewportRect.right));
+        expect(settledCard1Dx, lessThan(initialCard1Dx));
+
+        doc.handleKey('LEFT');
+        doc.handleKey('LEFT');
+        doc.handleKey('LEFT');
+        doc.handleKey('LEFT');
+        expect(ctrl.rowColOffsetForRow(0), equals(0));
+        expect(ctrl.lastColDeltaForRow(0), equals(-1));
+
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 90));
+        final midBackCard1Dx = tester.getTopLeft(find.text('action1.png')).dx;
+        expect(midBackCard1Dx, greaterThan(settledCard1Dx));
+        expect(midBackCard1Dx, lessThan(initialCard1Dx));
+
+        await tester.pumpAndSettle();
+        expect(
+          tester.getTopLeft(find.text('action1.png')).dx,
+          closeTo(initialCard1Dx, 2.0),
+        );
+
+        doc.handleKey('RIGHT');
+        doc.handleKey('RIGHT');
+        doc.handleKey('RIGHT');
+        doc.handleKey('RIGHT');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 45));
+        doc.handleKey('RIGHT');
+        await tester.pump();
+        await tester.pumpAndSettle();
+        expect(ctrl.rowColOffsetForRow(0), equals(2));
+        expect(
+          tester.getTopLeft(find.text('action6.png')).dx,
+          lessThan(viewportRect.right),
+        );
+
+        doc.stop();
+      },
+    );
+
+    testWidgets(
+      'in-place focusRow/focusColumn region crossfades at fixed position with transIn fade',
+      (tester) async {
+        const xml = '''
+<ncl id="heroReuseApp" xmlns="http://www.ncl.org.br/NCL3.0/EDTV">
+  <head>
+    <regionBase>
+      <region id="screen" width="100%" height="100%">
+        <region id="heroTitle" top="0%" left="0%" width="100%" height="30%" />
+        <region id="rail" top="30%" left="0%" width="100%" height="70%" columns="4" scroll="horizontal" bufferSlots="2" />
+      </region>
+    </regionBase>
+    <transitionBase>
+      <transition id="tReuseFade" type="fade" subtype="crossfade" dur="0.2s" />
+      <transition id="tSlideH" type="pushWipe" subtype="fromRight" dur="0.18s" />
+    </transitionBase>
+    <descriptorBase>
+      <descriptor id="dHero" region="heroTitle" transIn="tReuseFade" transOut="tReuseFade" />
+      <descriptor id="dRail" region="rail" transIn="tSlideH" transOut="tSlideH" />
+    </descriptorBase>
+  </head>
+  <body>
+    <port id="pCtx" component="ctx" />
+    <media id="settings" type="application/x-ginga-settings">
+      <property name="service.currentKeyMaster" value="ctx" />
+    </media>
+    <context id="ctx" data-binding="hero_carousel.lua">
+      <port id="pHero" component="mHero" />
+      <port id="pRail" component="mRail" />
+      <media id="mHero" src="data:text/plain,{titles[focusColumn]}" descriptor="dHero" type="text/plain" />
+      <media id="mRail" src="data:text/plain,{titles[column]}" descriptor="dRail" type="text/plain" />
+    </context>
+  </body>
+</ncl>
+''';
+        final doc = NclDocument.fromContent(xml);
+        doc.start();
+        doc.tick(100);
+
+        final heroMedia = doc.getMediaById('mHero')!;
+        DataBindingMediaPlugin.obtainController(
+          document: doc,
+          media: heroMedia,
+          explicitContextId: 'ctx',
+          initialData: {
+            'titles': ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon'],
+          },
+        );
+
+        final heroWidget = NclWidget.createMediaWidget(
+          media: heroMedia,
+          document: doc,
+        )!;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 1280,
+                height: 720,
+                child: Stack(children: [heroWidget]),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(AnimatedSwitcher), findsOneWidget);
+        final alphaRect = tester.getRect(find.text('Alpha'));
+
+        doc.handleKey('RIGHT');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.byType(FadeTransition), findsWidgets);
+
+        await tester.pumpAndSettle();
+        expect(find.text('Beta'), findsOneWidget);
+        final betaRect = tester.getRect(find.text('Beta'));
+        expect(betaRect.top, closeTo(alphaRect.top, 2.0));
+        expect(betaRect.left, closeTo(alphaRect.left, 2.0));
+
+        doc.stop();
+      },
+    );
+  });
 }

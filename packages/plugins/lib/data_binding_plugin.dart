@@ -24,6 +24,106 @@ extension DataBindingContextExtension on Context {
   String? get updatePolicy => rawAttributes['updatePolicy'];
 }
 
+class NclTransitionSpec {
+  final String id;
+  final String type;
+  final String subtype;
+  final Duration duration;
+  final String direction;
+
+  const NclTransitionSpec({
+    required this.id,
+    required this.type,
+    this.subtype = '',
+    required this.duration,
+    this.direction = 'forward',
+  });
+
+  bool get isFade => type == 'fade';
+
+  bool get isWipe =>
+      type == 'pushwipe' ||
+      type == 'barwipe' ||
+      type == 'slidewipe' ||
+      type.contains('wipe');
+
+  bool get isHorizontal =>
+      subtype.contains('right') ||
+      subtype.contains('left') ||
+      subtype == 'lefttoright' ||
+      subtype == 'righttoleft';
+
+  bool get isVertical =>
+      subtype.contains('bottom') ||
+      subtype.contains('top') ||
+      subtype == 'toptobottom' ||
+      subtype == 'bottomtotop';
+
+  bool get isReversed => direction == 'reverse';
+
+  static NclTransitionSpec fromTransition(Transition t) {
+    final normalizedType = (t.type ?? 'fade').trim().toLowerCase();
+    final normalizedSubtype = (t.subtype ?? '').trim().toLowerCase();
+    final normalizedDir = (t.direction ?? 'forward').trim().toLowerCase();
+    final defaultMs = normalizedType == 'fade' ? 200 : 180;
+    final durMs = t.durMs ?? defaultMs;
+    return NclTransitionSpec(
+      id: t.id ?? '',
+      type: normalizedType,
+      subtype: normalizedSubtype,
+      duration: Duration(milliseconds: math.max(0, durMs)),
+      direction: normalizedDir,
+    );
+  }
+
+  static List<NclTransitionSpec> resolveList(
+    NclDocument? document,
+    Media? media, {
+    required bool isOut,
+  }) {
+    if (media == null) return const [];
+    if (document != null) {
+      final transitions = isOut
+          ? document.getTransOutForMedia(media)
+          : document.getTransInForMedia(media);
+      if (transitions.isNotEmpty) {
+        return transitions.map(fromTransition).toList(growable: false);
+      }
+    }
+    final prefix = isOut ? 'transOut' : 'transIn';
+    final rawType = media.rawAttributes['${prefix}Type'];
+    if (rawType == null || rawType.isEmpty) return const [];
+    final normalizedType = rawType.trim().toLowerCase();
+    final durMs = int.tryParse(media.rawAttributes['${prefix}DurMs'] ?? '') ??
+        (normalizedType == 'fade' ? 200 : 180);
+    return [
+      NclTransitionSpec(
+        id: media.rawAttributes[prefix] ?? '',
+        type: normalizedType,
+        subtype: (media.rawAttributes['${prefix}Subtype'] ?? '')
+            .trim()
+            .toLowerCase(),
+        duration: Duration(milliseconds: math.max(0, durMs)),
+        direction: (media.rawAttributes['${prefix}Direction'] ?? 'forward')
+            .trim()
+            .toLowerCase(),
+      ),
+    ];
+  }
+
+  static NclTransitionSpec? pickForAxis(
+    List<NclTransitionSpec> specs,
+    Axis axis,
+  ) {
+    if (specs.isEmpty) return null;
+    for (final spec in specs) {
+      if (axis == Axis.horizontal && spec.isHorizontal) return spec;
+      if (axis == Axis.vertical && spec.isVertical) return spec;
+    }
+    return specs.first;
+  }
+}
+
 class DataBindingMediaPlugin
     implements
         NclMediaPlugin,
@@ -150,6 +250,48 @@ class DataBindingMediaPlugin
       return null;
     }
 
+    Transition? findTransition(String id) {
+      final trimmed = id.trim();
+      if (trimmed.isEmpty) return null;
+      Transition? search(Element parent) {
+        if (parent is Transition && parent.id == trimmed) return parent;
+        for (final child in parent.children) {
+          final res = search(child);
+          if (res != null) return res;
+        }
+        return null;
+      }
+
+      for (final el in head) {
+        final res = search(el);
+        if (res != null) return res;
+      }
+      return null;
+    }
+
+    void attachTransitionAttributes(
+      Media target,
+      String? rawIds,
+      String prefix,
+    ) {
+      if (rawIds == null || rawIds.trim().isEmpty) return;
+      final firstId = rawIds.split(';').first.trim();
+      final trans = findTransition(firstId);
+      if (trans == null) return;
+      if (trans.type != null) {
+        target.rawAttributes['${prefix}Type'] = trans.type!;
+      }
+      if (trans.subtype != null) {
+        target.rawAttributes['${prefix}Subtype'] = trans.subtype!;
+      }
+      if (trans.durMs != null) {
+        target.rawAttributes['${prefix}DurMs'] = trans.durMs!.toString();
+      }
+      if (trans.direction != null) {
+        target.rawAttributes['${prefix}Direction'] = trans.direction!;
+      }
+    }
+
     double parsePercent(String val) {
       final trimmed = val.trim();
       if (trimmed.endsWith('%')) {
@@ -243,6 +385,8 @@ class DataBindingMediaPlugin
                 }
               }
             }
+            attachTransitionAttributes(el, desc.transIn, 'transIn');
+            attachTransitionAttributes(el, desc.transOut, 'transOut');
           }
           final regionId = desc?.rawAttributes['region'];
           if (regionId != null) {
@@ -623,6 +767,8 @@ class DataBindingMediaPlugin
               targetController.data,
               row: targetController.focusedRow,
               column: targetController.focusedCol,
+              focusRow: targetController.focusedRow,
+              focusColumn: targetController.focusedCol,
             );
             if (resolved.isNotEmpty) {
               media.rawAttributes['resolvedSrc'] = resolved;
@@ -846,6 +992,8 @@ class _DataBindingWidgetState extends MediaState<DataBindingWidget> {
         ctrl.data,
         row: ctrl.focusedRow,
         column: ctrl.focusedCol,
+        focusRow: ctrl.focusedRow,
+        focusColumn: ctrl.focusedCol,
         fallback: '',
       );
       if (evaluated.isNotEmpty) {
@@ -857,6 +1005,18 @@ class _DataBindingWidgetState extends MediaState<DataBindingWidget> {
     return '';
   }
 
+  List<NclTransitionSpec> _transInSpecs() => NclTransitionSpec.resolveList(
+        widget.document,
+        widget.media,
+        isOut: false,
+      );
+
+  List<NclTransitionSpec> _transOutSpecs() => NclTransitionSpec.resolveList(
+        widget.document,
+        widget.media,
+        isOut: true,
+      );
+
   @override
   Widget buildWidgetContent(BuildContext context) {
     final ctrl = _controller;
@@ -864,13 +1024,22 @@ class _DataBindingWidgetState extends MediaState<DataBindingWidget> {
       return const SizedBox.shrink();
     }
 
+    final transInList = _transInSpecs();
+    final transOutList = _transOutSpecs();
+
     final mime = widget.media?.mimeType ?? widget.mimeType ?? '';
     if (mime.startsWith('video/')) {
       final resolvedSrc = _resolveBoundVideoSrc(ctrl);
       if (resolvedSrc.isEmpty) {
         return const ColoredBox(color: Colors.black);
       }
-      return ColoredBox(
+      final transIn = transInList.firstOrNull;
+      final transOut = transOutList.firstOrNull;
+      final delta = ctrl.lastFocusColDelta != 0
+          ? ctrl.lastFocusColDelta
+          : ctrl.lastFocusRowDelta;
+      final player = ColoredBox(
+        key: ValueKey<String>('bound_av_slot_$resolvedSrc'),
         color: Colors.black,
         child: AVWidget(
           key: ValueKey<String>('bound_av_widget_$resolvedSrc'),
@@ -878,11 +1047,22 @@ class _DataBindingWidgetState extends MediaState<DataBindingWidget> {
           document: widget.document,
         ),
       );
+      return _InPlaceTransitionSlot(
+        transIn: transIn,
+        transOut: transOut,
+        directionDelta: delta,
+        child: player,
+      );
     }
 
     final effectiveExpr =
         _expression ?? BindingExpression.parse('{items[row][column]}');
-    final content = _buildExpressionRegionView(ctrl, effectiveExpr);
+    final content = _buildExpressionRegionView(
+      ctrl,
+      effectiveExpr,
+      transInList: transInList,
+      transOutList: transOutList,
+    );
 
     if (widget.document != null && widget.focusNode == null) {
       return content;
@@ -897,8 +1077,19 @@ class _DataBindingWidgetState extends MediaState<DataBindingWidget> {
 
   Widget _buildExpressionRegionView(
     DataBindingController ctrl,
-    BindingExpression expr,
-  ) {
+    BindingExpression expr, {
+    required List<NclTransitionSpec> transInList,
+    required List<NclTransitionSpec> transOutList,
+  }) {
+    if (expr.usesFocusOnly) {
+      return _buildInPlaceFocusSlot(
+        ctrl,
+        expr,
+        transIn: transInList.firstOrNull,
+        transOut: transOutList.firstOrNull,
+      );
+    }
+
     final explicitRegRows =
         int.tryParse(widget.media?.rawAttributes['regionRows'] ?? '');
     final parentRegRows =
@@ -906,10 +1097,21 @@ class _DataBindingWidgetState extends MediaState<DataBindingWidget> {
 
     if (expr.usesRow && !expr.usesColumn) {
       if (explicitRegRows == null && parentRegRows != null) {
-        return _buildSingleRowHeader(ctrl, expr);
+        return _buildSingleRowHeader(
+          ctrl,
+          expr,
+          transIn: NclTransitionSpec.pickForAxis(transInList, Axis.vertical),
+          transOut: NclTransitionSpec.pickForAxis(transOutList, Axis.vertical),
+        );
       }
       final regRows = explicitRegRows ?? ctrl.visibleRows;
-      return _buildVerticalRail(ctrl, expr, regRows);
+      return _buildVerticalRail(
+        ctrl,
+        expr,
+        regRows,
+        transIn: NclTransitionSpec.pickForAxis(transInList, Axis.vertical),
+        transOut: NclTransitionSpec.pickForAxis(transOutList, Axis.vertical),
+      );
     }
 
     if (!expr.usesRow && expr.usesColumn) {
@@ -922,6 +1124,8 @@ class _DataBindingWidgetState extends MediaState<DataBindingWidget> {
         expr,
         regCols,
         railRowIndex: ctrl.railRowIndexForMedia(widget.media, expr),
+        transIn: NclTransitionSpec.pickForAxis(transInList, Axis.horizontal),
+        transOut: NclTransitionSpec.pickForAxis(transOutList, Axis.horizontal),
       );
     }
 
@@ -932,7 +1136,14 @@ class _DataBindingWidgetState extends MediaState<DataBindingWidget> {
               '',
         ) ??
         ctrl.visibleColumns;
-    return _build2DMatrixSlotView(ctrl, expr, regRows, regCols);
+    return _build2DMatrixSlotView(
+      ctrl,
+      expr,
+      regRows,
+      regCols,
+      transInList: transInList,
+      transOutList: transOutList,
+    );
   }
 
   BoxDecoration? _buildCellDecoration({required bool isFocused}) {
@@ -955,25 +1166,74 @@ class _DataBindingWidgetState extends MediaState<DataBindingWidget> {
     );
   }
 
-  Widget _buildSingleRowHeader(
+  Widget _buildInPlaceFocusSlot(
     DataBindingController ctrl,
-    BindingExpression expr,
-  ) {
+    BindingExpression expr, {
+    NclTransitionSpec? transIn,
+    NclTransitionSpec? transOut,
+  }) {
     final label = expr.evaluateAsString(
       ctrl.data,
       row: ctrl.focusedRow,
       column: ctrl.focusedCol,
+      focusRow: ctrl.focusedRow,
+      focusColumn: ctrl.focusedCol,
+    );
+    final delta = ctrl.lastFocusColDelta != 0
+        ? ctrl.lastFocusColDelta
+        : ctrl.lastFocusRowDelta;
+
+    return _InPlaceTransitionSlot(
+      transIn: transIn,
+      transOut: transOut,
+      directionDelta: delta,
+      child: Container(
+        key: ValueKey<String>(
+          'focus_slot_${ctrl.focusedRow}_${ctrl.focusedCol}_$label',
+        ),
+        alignment: Alignment.centerLeft,
+        decoration: _buildCellDecoration(isFocused: false),
+        child: TextWidget(
+          src: label,
+          media: widget.media,
+          document: widget.document,
+          embedded: true,
+          maxLines: 2,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSingleRowHeader(
+    DataBindingController ctrl,
+    BindingExpression expr, {
+    NclTransitionSpec? transIn,
+    NclTransitionSpec? transOut,
+  }) {
+    final label = expr.evaluateAsString(
+      ctrl.data,
+      row: ctrl.focusedRow,
+      column: ctrl.focusedCol,
+      focusRow: ctrl.focusedRow,
+      focusColumn: ctrl.focusedCol,
     );
 
-    return Container(
-      alignment: Alignment.centerLeft,
-      decoration: _buildCellDecoration(isFocused: false),
-      child: TextWidget(
-        src: label,
-        media: widget.media,
-        document: widget.document,
-        embedded: true,
-        maxLines: 1,
+    return _InPlaceTransitionSlot(
+      transIn: transIn,
+      transOut: transOut,
+      directionDelta: ctrl.lastFocusRowDelta,
+      defaultAxis: Axis.vertical,
+      child: Container(
+        key: ValueKey<String>('row_header_${ctrl.focusedRow}_$label'),
+        alignment: Alignment.centerLeft,
+        decoration: _buildCellDecoration(isFocused: false),
+        child: TextWidget(
+          src: label,
+          media: widget.media,
+          document: widget.document,
+          embedded: true,
+          maxLines: 1,
+        ),
       ),
     );
   }
@@ -981,49 +1241,51 @@ class _DataBindingWidgetState extends MediaState<DataBindingWidget> {
   Widget _buildVerticalRail(
     DataBindingController ctrl,
     BindingExpression expr,
-    int visibleCount,
-  ) {
-    final startRow = ctrl.viewportRowStart;
-    final endRow = math.min(ctrl.totalRows, startRow + visibleCount);
-    final items = <Widget>[];
-
-    for (int r = startRow; r < endRow; r++) {
-      final isFocusedRow = (r == ctrl.focusedRow);
-      final label = expr.evaluateAsString(
-        ctrl.data,
-        row: r,
-        column: ctrl.focusedCol,
-      );
-      items.add(
-        Expanded(
-          child: GestureDetector(
-            onTap: () {
-              while (ctrl.focusedRow < r) {
-                ctrl.handleKey('CURSOR_DOWN');
-              }
-              while (ctrl.focusedRow > r) {
-                ctrl.handleKey('CURSOR_UP');
-              }
-            },
-            child: Container(
-              alignment: Alignment.centerLeft,
-              decoration: _buildCellDecoration(isFocused: isFocusedRow),
-              child: TextWidget(
-                src: label,
-                media: widget.media,
-                document: widget.document,
-                embedded: true,
-                maxLines: 1,
-              ),
+    int visibleCount, {
+    NclTransitionSpec? transIn,
+    NclTransitionSpec? transOut,
+  }) {
+    final hasTransitions = transIn != null || transOut != null;
+    return _SlidingAxisViewport(
+      axis: Axis.vertical,
+      viewportStart: ctrl.viewportRowStart,
+      visibleCount: visibleCount,
+      totalCount: ctrl.totalRows,
+      bufferSlots: hasTransitions ? ctrl.bufferSlots : 0,
+      focusedIndex: ctrl.focusedRow,
+      stepDelta: ctrl.lastViewportRowDelta,
+      transIn: transIn,
+      transOut: transOut,
+      itemBuilder: (context, r, isFocused) {
+        final label = expr.evaluateAsString(
+          ctrl.data,
+          row: r,
+          column: ctrl.focusedCol,
+          focusRow: ctrl.focusedRow,
+          focusColumn: ctrl.focusedCol,
+        );
+        return GestureDetector(
+          onTap: () {
+            while (ctrl.focusedRow < r) {
+              ctrl.handleKey('CURSOR_DOWN');
+            }
+            while (ctrl.focusedRow > r) {
+              ctrl.handleKey('CURSOR_UP');
+            }
+          },
+          child: Container(
+            alignment: Alignment.centerLeft,
+            decoration: _buildCellDecoration(isFocused: isFocused),
+            child: TextWidget(
+              src: label,
+              media: widget.media,
+              document: widget.document,
+              embedded: true,
+              maxLines: 1,
             ),
           ),
-        ),
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: items,
+        );
+      },
     );
   }
 
@@ -1032,45 +1294,52 @@ class _DataBindingWidgetState extends MediaState<DataBindingWidget> {
     BindingExpression expr,
     int visibleCount, {
     int? railRowIndex,
+    NclTransitionSpec? transIn,
+    NclTransitionSpec? transOut,
   }) {
     final effectiveRow = railRowIndex ?? ctrl.focusedRow;
     final startCol = railRowIndex != null
         ? ctrl.rowColOffsetForRow(railRowIndex)
         : ctrl.viewportColStart;
     final maxCols = ctrl.totalColumnsForRow(effectiveRow);
-    final endCol = math.min(maxCols, startCol + visibleCount);
     final isActiveRow =
         railRowIndex == null || (ctrl.focusedRow == railRowIndex);
-    final cells = <Widget>[];
+    final hasTransitions = transIn != null || transOut != null;
 
-    for (int c = startCol; c < endCol; c++) {
-      final isFocused = isActiveRow && (c == ctrl.focusedCol);
-      final label = expr.evaluateAsString(
-        ctrl.data,
-        row: effectiveRow,
-        column: c,
-      );
-      cells.add(
-        Expanded(
-          child: Container(
-            alignment: Alignment.center,
-            decoration: _buildCellDecoration(isFocused: isFocused),
-            child: TextWidget(
-              src: label,
-              media: widget.media,
-              document: widget.document,
-              embedded: true,
-              textAlign: TextAlign.center,
-              maxLines: 2,
-            ),
+    return _SlidingAxisViewport(
+      axis: Axis.horizontal,
+      viewportStart: startCol,
+      visibleCount: visibleCount,
+      totalCount: maxCols,
+      bufferSlots: hasTransitions ? ctrl.bufferSlots : 0,
+      focusedIndex: isActiveRow ? ctrl.focusedCol : null,
+      stepDelta: railRowIndex != null
+          ? ctrl.lastColDeltaForRow(railRowIndex)
+          : ctrl.lastViewportColDelta,
+      transIn: transIn,
+      transOut: transOut,
+      enableFocusScale: hasTransitions,
+      itemBuilder: (context, c, isFocused) {
+        final label = expr.evaluateAsString(
+          ctrl.data,
+          row: effectiveRow,
+          column: c,
+          focusRow: ctrl.focusedRow,
+          focusColumn: ctrl.focusedCol,
+        );
+        return Container(
+          alignment: Alignment.center,
+          decoration: _buildCellDecoration(isFocused: isFocused),
+          child: TextWidget(
+            src: label,
+            media: widget.media,
+            document: widget.document,
+            embedded: true,
+            textAlign: TextAlign.center,
+            maxLines: 2,
           ),
-        ),
-      );
-    }
-
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: cells,
+        );
+      },
     );
   }
 
@@ -1078,37 +1347,67 @@ class _DataBindingWidgetState extends MediaState<DataBindingWidget> {
     DataBindingController ctrl,
     BindingExpression expr,
     int visibleRows,
-    int visibleCols,
-  ) {
-    final startRow = ctrl.viewportRowStart;
-    final endRow = math.min(ctrl.totalRows, startRow + visibleRows);
-    final rowWidgets = <Widget>[];
+    int visibleCols, {
+    required List<NclTransitionSpec> transInList,
+    required List<NclTransitionSpec> transOutList,
+  }) {
+    final transInV = NclTransitionSpec.pickForAxis(transInList, Axis.vertical);
+    final transOutV =
+        NclTransitionSpec.pickForAxis(transOutList, Axis.vertical);
+    final transInH =
+        NclTransitionSpec.pickForAxis(transInList, Axis.horizontal);
+    final transOutH =
+        NclTransitionSpec.pickForAxis(transOutList, Axis.horizontal);
+    final hasVTrans = transInV != null || transOutV != null;
+    final hasHTrans = transInH != null || transOutH != null;
 
-    for (int r = startRow; r < endRow; r++) {
-      final startCol = ctrl.hasIndependentRowHorizontalScroll
-          ? ctrl.rowColOffsetForRow(r)
-          : ctrl.viewportColStart;
-      final maxCols = ctrl.totalColumnsForRow(r);
-      final endCol = math.min(maxCols, startCol + visibleCols);
-      final colWidgets = <Widget>[];
+    return _SlidingAxisViewport(
+      axis: Axis.vertical,
+      viewportStart: ctrl.viewportRowStart,
+      visibleCount: visibleRows,
+      totalCount: ctrl.totalRows,
+      bufferSlots: hasVTrans ? ctrl.bufferSlots : 0,
+      focusedIndex: ctrl.focusedRow,
+      stepDelta: ctrl.lastViewportRowDelta,
+      transIn: transInV,
+      transOut: transOutV,
+      itemBuilder: (context, r, isRowFocused) {
+        final startCol = ctrl.hasIndependentRowHorizontalScroll
+            ? ctrl.rowColOffsetForRow(r)
+            : ctrl.viewportColStart;
+        final maxCols = ctrl.totalColumnsForRow(r);
 
-      for (int c = startCol; c < endCol; c++) {
-        final isFocused = (r == ctrl.focusedRow && c == ctrl.focusedCol);
-        final slot = ctrl.slotPool.acquireSlot(r, c);
-        final label = expr.evaluateAsString(
-          ctrl.data,
-          row: r,
-          column: c,
-        );
-        slot.bind(
-          logicalRow: r,
-          logicalCol: c,
-        );
+        return _SlidingAxisViewport(
+          key: ValueKey<String>('matrix_row_$r'),
+          axis: Axis.horizontal,
+          viewportStart: startCol,
+          visibleCount: visibleCols,
+          totalCount: maxCols,
+          bufferSlots: hasHTrans ? ctrl.bufferSlots : 0,
+          focusedIndex: isRowFocused ? ctrl.focusedCol : null,
+          stepDelta: ctrl.hasIndependentRowHorizontalScroll
+              ? ctrl.lastColDeltaForRow(r)
+              : ctrl.lastViewportColDelta,
+          transIn: transInH,
+          transOut: transOutH,
+          enableFocusScale:
+              hasHTrans && ctrl.hasIndependentRowHorizontalScroll,
+          itemBuilder: (context, c, isFocused) {
+            final slot = ctrl.slotPool.acquireSlot(r, c);
+            final label = expr.evaluateAsString(
+              ctrl.data,
+              row: r,
+              column: c,
+              focusRow: ctrl.focusedRow,
+              focusColumn: ctrl.focusedCol,
+            );
+            slot.bind(
+              logicalRow: r,
+              logicalCol: c,
+            );
 
-        colWidgets.add(
-          Expanded(
-            key: ValueKey<String>('slot_pool_${slot.poolSlotId}'),
-            child: GestureDetector(
+            return GestureDetector(
+              key: ValueKey<String>('slot_pool_${slot.poolSlotId}'),
               onTap: () {
                 while (ctrl.focusedRow < r) {
                   ctrl.handleKey('CURSOR_DOWN');
@@ -1140,24 +1439,289 @@ class _DataBindingWidgetState extends MediaState<DataBindingWidget> {
                   maxLines: 2,
                 ),
               ),
-            ),
-          ),
+            );
+          },
         );
-      }
+      },
+    );
+  }
+}
 
-      rowWidgets.add(
-        Expanded(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: colWidgets,
-          ),
-        ),
-      );
+class _InPlaceTransitionSlot extends StatelessWidget {
+  final NclTransitionSpec? transIn;
+  final NclTransitionSpec? transOut;
+  final int directionDelta;
+  final Axis defaultAxis;
+  final Widget child;
+
+  const _InPlaceTransitionSlot({
+    required this.transIn,
+    required this.transOut,
+    required this.directionDelta,
+    this.defaultAxis = Axis.horizontal,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final activeIn = transIn ?? transOut;
+    if (activeIn == null) return child;
+    final activeOut = transOut ?? activeIn;
+    final inDur = activeIn.duration;
+    final outDur = activeOut.duration;
+    if (inDur == Duration.zero && outDur == Duration.zero) {
+      return child;
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: rowWidgets,
+    return ClipRect(
+      child: AnimatedSwitcher(
+        duration: inDur,
+        reverseDuration: outDur,
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeInCubic,
+        layoutBuilder: (currentChild, previousChildren) {
+          return Stack(
+            fit: StackFit.expand,
+            children: <Widget>[
+              ...previousChildren,
+              if (currentChild != null) currentChild,
+            ],
+          );
+        },
+        transitionBuilder: (slotChild, animation) {
+          if (activeIn.isWipe) {
+            final isVertical = activeIn.isVertical ||
+                (!activeIn.isHorizontal && defaultAxis == Axis.vertical);
+            final rawSign = directionDelta < 0 ? -1.0 : 1.0;
+            final sign = activeIn.isReversed ? -rawSign : rawSign;
+            final isEntering = slotChild.key == child.key;
+            final beginOffset = isVertical
+                ? Offset(0.0, isEntering ? sign : -sign)
+                : Offset(isEntering ? sign : -sign, 0.0);
+            final slideAnim = Tween<Offset>(
+              begin: beginOffset,
+              end: Offset.zero,
+            ).animate(animation);
+            return SlideTransition(
+              position: slideAnim,
+              child: FadeTransition(
+                opacity: animation,
+                child: slotChild,
+              ),
+            );
+          }
+          return FadeTransition(
+            opacity: animation,
+            child: slotChild,
+          );
+        },
+        child: child,
+      ),
+    );
+  }
+}
+
+class _SlidingAxisViewport extends StatefulWidget {
+  final Axis axis;
+  final int viewportStart;
+  final int visibleCount;
+  final int totalCount;
+  final int bufferSlots;
+  final int? focusedIndex;
+  final int stepDelta;
+  final NclTransitionSpec? transIn;
+  final NclTransitionSpec? transOut;
+  final bool enableFocusScale;
+  final Widget Function(BuildContext context, int index, bool isFocused)
+      itemBuilder;
+
+  const _SlidingAxisViewport({
+    super.key,
+    required this.axis,
+    required this.viewportStart,
+    required this.visibleCount,
+    required this.totalCount,
+    required this.bufferSlots,
+    required this.focusedIndex,
+    required this.stepDelta,
+    required this.transIn,
+    required this.transOut,
+    this.enableFocusScale = false,
+    required this.itemBuilder,
+  });
+
+  @override
+  State<_SlidingAxisViewport> createState() => _SlidingAxisViewportState();
+}
+
+class _SlidingAxisViewportState extends State<_SlidingAxisViewport>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _animController;
+  late double _visualOffset;
+  double _animBegin = 0.0;
+  double _animEnd = 0.0;
+
+  @override
+  void initState() {
+    super.initState();
+    _visualOffset = widget.viewportStart.toDouble();
+    _animBegin = _visualOffset;
+    _animEnd = _visualOffset;
+    _animController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 180),
+    )..addListener(_onTick);
+  }
+
+  void _onTick() {
+    final t = Curves.easeOutCubic.transform(_animController.value);
+    setState(() {
+      _visualOffset = _animBegin + (_animEnd - _animBegin) * t;
+    });
+  }
+
+  NclTransitionSpec? _activeTransitionForMove(double targetOffset) {
+    final isBackward = targetOffset < _visualOffset || widget.stepDelta < 0;
+    if (isBackward) {
+      return widget.transOut ?? widget.transIn;
+    }
+    return widget.transIn ?? widget.transOut;
+  }
+
+  @override
+  void didUpdateWidget(covariant _SlidingAxisViewport oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final targetOffset = widget.viewportStart.toDouble();
+    if (widget.viewportStart != oldWidget.viewportStart) {
+      final activeTrans = _activeTransitionForMove(targetOffset);
+      if (activeTrans == null || activeTrans.duration == Duration.zero) {
+        _animController.stop();
+        _animBegin = targetOffset;
+        _animEnd = targetOffset;
+        _visualOffset = targetOffset;
+      } else {
+        _animBegin = _visualOffset;
+        _animEnd = targetOffset;
+        _animController.duration = activeTrans.duration;
+        _animController.forward(from: 0.0);
+      }
+    } else if (!_animController.isAnimating && _visualOffset != targetOffset) {
+      _visualOffset = targetOffset;
+    }
+  }
+
+  @override
+  void dispose() {
+    _animController.removeListener(_onTick);
+    _animController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final visCount = math.max(1, widget.visibleCount);
+    final total = widget.totalCount;
+    if (total <= 0) return const SizedBox.shrink();
+
+    final buf = math.max(0, widget.bufferSlots);
+    final minIdx = math.max(0, _visualOffset.floor() - buf);
+    final maxIdx = math.min(total - 1, _visualOffset.ceil() + visCount + buf - 1);
+    final useEdgeFade = (widget.transIn?.isFade ?? false) ||
+        (widget.transOut?.isFade ?? false);
+
+    return ClipRect(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isHorizontal = widget.axis == Axis.horizontal;
+          final extent =
+              isHorizontal ? constraints.maxWidth : constraints.maxHeight;
+          final crossExtent =
+              isHorizontal ? constraints.maxHeight : constraints.maxWidth;
+          if (!extent.isFinite || extent <= 0) {
+            return const SizedBox.shrink();
+          }
+
+          final effectiveDivisor = math.min(visCount, math.max(1, total));
+          final slotExtent = extent /
+              (total < visCount && !_animController.isAnimating
+                  ? effectiveDivisor
+                  : visCount);
+
+          final regularChildren = <Widget>[];
+          Widget? focusedChild;
+
+          for (int i = minIdx; i <= maxIdx; i++) {
+            final isFocused = widget.focusedIndex == i;
+            final relPos = i - _visualOffset;
+            final isOffscreen = relPos <= -0.99 || relPos >= visCount - 0.01;
+            Widget itemWidget = widget.itemBuilder(context, i, isFocused);
+
+            if (widget.enableFocusScale) {
+              itemWidget = AnimatedScale(
+                scale: isFocused ? 1.04 : 0.96,
+                duration: const Duration(milliseconds: 160),
+                curve: Curves.easeOutCubic,
+                child: AnimatedOpacity(
+                  opacity: isFocused ? 1.0 : 0.82,
+                  duration: const Duration(milliseconds: 160),
+                  curve: Curves.easeOutCubic,
+                  child: itemWidget,
+                ),
+              );
+            }
+
+            if (useEdgeFade) {
+              double edgeAlpha = 1.0;
+              if (relPos < 0.0) {
+                edgeAlpha = (1.0 + relPos).clamp(0.0, 1.0);
+              } else if (relPos > visCount - 1) {
+                edgeAlpha = (visCount - relPos).clamp(0.0, 1.0);
+              }
+              itemWidget = Opacity(
+                opacity: edgeAlpha,
+                child: itemWidget,
+              );
+            }
+
+            if (isOffscreen) {
+              itemWidget = IgnorePointer(child: itemWidget);
+            }
+
+            final positioned = isHorizontal
+                ? Positioned(
+                    key: ValueKey<String>('axis_h_slot_$i'),
+                    left: relPos * slotExtent,
+                    top: 0,
+                    width: slotExtent,
+                    height: crossExtent.isFinite ? crossExtent : null,
+                    child: itemWidget,
+                  )
+                : Positioned(
+                    key: ValueKey<String>('axis_v_slot_$i'),
+                    left: 0,
+                    top: relPos * slotExtent,
+                    width: crossExtent.isFinite ? crossExtent : null,
+                    height: slotExtent,
+                    child: itemWidget,
+                  );
+
+            if (isFocused && widget.enableFocusScale) {
+              focusedChild = positioned;
+            } else {
+              regularChildren.add(positioned);
+            }
+          }
+
+          if (focusedChild != null) {
+            regularChildren.add(focusedChild);
+          }
+
+          return Stack(
+            clipBehavior: Clip.hardEdge,
+            children: regularChildren,
+          );
+        },
+      ),
     );
   }
 }
