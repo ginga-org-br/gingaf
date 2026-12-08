@@ -216,4 +216,256 @@ void main() {
       expect(doc.getPropertyValue(targetNode, 'status'), 'active');
     });
   });
+
+  group('NclScheduler Connector Expressions, LinkParam, and Timing Tests', () {
+    test('evaluates compoundStatement with operator and isNegated', () {
+      String buildXml(String aVal, String bVal) => '''
+<ncl>
+  <head>
+    <connectorBase>
+      <causalConnector id="onBeginNotBoth">
+        <compoundCondition operator="and">
+          <simpleCondition role="onBegin"/>
+          <compoundStatement operator="and" isNegated="true">
+            <assessmentStatement comparator="eq">
+              <attributeAssessment role="checkA" attributeType="nodeProperty" eventType="attribution"/>
+              <valueAssessment value="yes"/>
+            </assessmentStatement>
+            <assessmentStatement comparator="eq">
+              <attributeAssessment role="checkB" attributeType="nodeProperty" eventType="attribution"/>
+              <valueAssessment value="yes"/>
+            </assessmentStatement>
+          </compoundStatement>
+        </compoundCondition>
+        <simpleAction role="start"/>
+      </causalConnector>
+    </connectorBase>
+  </head>
+  <body>
+    <port id="p1" component="m1"/>
+    <media id="m1" type="text/plain">
+      <property name="a" value="$aVal"/>
+      <property name="b" value="$bVal"/>
+    </media>
+    <media id="m2" type="text/plain"/>
+    <link xconnector="onBeginNotBoth">
+      <bind role="onBegin" component="m1"/>
+      <bind role="checkA" component="m1" interface="a"/>
+      <bind role="checkB" component="m1" interface="b"/>
+      <bind role="start" component="m2"/>
+    </link>
+  </body>
+</ncl>
+''';
+
+      final blockedDoc = NclDocument.fromContent(buildXml('yes', 'yes'));
+      blockedDoc.start();
+      expect(
+        blockedDoc.getNodeById('m2')!.getMainState(),
+        NclStateType.sleeping,
+      );
+
+      final allowedDoc = NclDocument.fromContent(buildXml('yes', 'no'));
+      allowedDoc.start();
+      expect(
+        allowedDoc.getNodeById('m2')!.getMainState(),
+        NclStateType.occurring,
+      );
+    });
+
+    test('evaluates two-attribute assessmentStatement with optional offset',
+        () {
+      String buildXml(String leftVal, String rightVal) => '''
+<ncl>
+  <head>
+    <connectorBase>
+      <causalConnector id="onBeginCompareTwoAttrs">
+        <compoundCondition operator="and">
+          <simpleCondition role="onBegin"/>
+          <assessmentStatement comparator="eq">
+            <attributeAssessment role="lhs" attributeType="nodeProperty" eventType="attribution" offset="1"/>
+            <attributeAssessment role="rhs" attributeType="nodeProperty" eventType="attribution"/>
+          </assessmentStatement>
+        </compoundCondition>
+        <simpleAction role="start"/>
+      </causalConnector>
+    </connectorBase>
+  </head>
+  <body>
+    <port id="p1" component="m1"/>
+    <media id="m1" type="text/plain">
+      <property name="score" value="$leftVal"/>
+    </media>
+    <media id="mRef" type="text/plain">
+      <property name="target" value="$rightVal"/>
+    </media>
+    <media id="mReward" type="text/plain"/>
+    <link xconnector="onBeginCompareTwoAttrs">
+      <bind role="onBegin" component="m1"/>
+      <bind role="lhs" component="m1" interface="score"/>
+      <bind role="rhs" component="mRef" interface="target"/>
+      <bind role="start" component="mReward"/>
+    </link>
+  </body>
+</ncl>
+''';
+
+      final mismatchDoc = NclDocument.fromContent(buildXml('3', '5'));
+      mismatchDoc.start();
+      expect(
+        mismatchDoc.getNodeById('mReward')!.getMainState(),
+        NclStateType.sleeping,
+      );
+
+      final matchDoc = NclDocument.fromContent(buildXml('4', '5'));
+      matchDoc.start();
+      expect(
+        matchDoc.getNodeById('mReward')!.getMainState(),
+        NclStateType.occurring,
+      );
+    });
+
+    test(
+        'resolves linkParam for valueAssessment, set value, keyCode, and duration',
+        () {
+      const xml = '''
+<ncl>
+  <head>
+    <connectorBase>
+      <causalConnector id="onKeyCheckAndSet">
+        <connectorParam name="btn"/>
+        <connectorParam name="expected"/>
+        <connectorParam name="nextVal"/>
+        <connectorParam name="dur"/>
+        <compoundCondition operator="and">
+          <simpleCondition role="onSelection" key="\$btn"/>
+          <assessmentStatement comparator="eq">
+            <attributeAssessment role="check" attributeType="nodeProperty" eventType="attribution"/>
+            <valueAssessment value="\$expected"/>
+          </assessmentStatement>
+        </compoundCondition>
+        <simpleAction role="set" value="\$nextVal" duration="\$dur"/>
+      </causalConnector>
+    </connectorBase>
+  </head>
+  <body>
+    <port id="p1" component="m1"/>
+    <media id="m1" type="text/plain">
+      <property name="mode" value="ready"/>
+      <property name="status" value="idle"/>
+    </media>
+    <link xconnector="onKeyCheckAndSet">
+      <linkParam name="btn" value="RED"/>
+      <linkParam name="expected" value="ready"/>
+      <linkParam name="nextVal" value="done"/>
+      <linkParam name="dur" value="1s"/>
+      <bind role="onSelection" component="m1"/>
+      <bind role="check" component="m1" interface="mode"/>
+      <bind role="set" component="m1" interface="status"/>
+    </link>
+  </body>
+</ncl>
+''';
+      final doc = NclDocument.fromContent(xml);
+      doc.start();
+      final m1 = doc.getNodeById('m1')!;
+
+      doc.triggerSelection('m1', 'BLUE');
+      doc.tick(1000);
+      expect(doc.getPropertyValue(m1, 'status'), 'idle');
+
+      doc.triggerSelection('m1', 'RED');
+      doc.tick(500);
+      expect(doc.getPropertyValue(m1, 'status'), 'idle');
+
+      doc.tick(500);
+      expect(doc.getPropertyValue(m1, 'status'), 'done');
+    });
+
+    test(
+        'schedules literal simpleAction delay, custom \$param delay via linkParam, and repeat/repeatDelay',
+        () {
+      const xml = '''
+<ncl>
+  <head>
+    <connectorBase>
+      <causalConnector id="onBeginLiteralDelay">
+        <simpleCondition role="onBegin"/>
+        <simpleAction role="start" delay="2s"/>
+      </causalConnector>
+      <causalConnector id="onBeginCustomDelay">
+        <connectorParam name="wait"/>
+        <simpleCondition role="onBegin"/>
+        <simpleAction role="start" delay="\$wait"/>
+      </causalConnector>
+      <causalConnector id="onBeginRepeatStart">
+        <simpleCondition role="onBegin"/>
+        <simpleAction role="start" delay="500ms" repeat="3" repeatDelay="1s"/>
+      </causalConnector>
+    </connectorBase>
+  </head>
+  <body>
+    <port id="p1" component="m1"/>
+    <media id="m1" type="text/plain"/>
+    <media id="mLiteral" type="text/plain"/>
+    <media id="mCustom" type="text/plain"/>
+    <media id="mPulse" type="text/plain">
+      <property name="explicitDur" value="400ms"/>
+    </media>
+    <link xconnector="onBeginLiteralDelay">
+      <bind role="onBegin" component="m1"/>
+      <bind role="start" component="mLiteral"/>
+    </link>
+    <link xconnector="onBeginCustomDelay">
+      <linkParam name="wait" value="1500ms"/>
+      <bind role="onBegin" component="m1"/>
+      <bind role="start" component="mCustom"/>
+    </link>
+    <link xconnector="onBeginRepeatStart">
+      <bind role="onBegin" component="m1"/>
+      <bind role="start" component="mPulse"/>
+    </link>
+  </body>
+</ncl>
+''';
+      final doc = NclDocument.fromContent(xml);
+      doc.start();
+
+      final mLiteral = doc.getNodeById('mLiteral')!;
+      final mCustom = doc.getNodeById('mCustom')!;
+      final mPulse = doc.getNodeById('mPulse')!;
+
+      expect(mLiteral.getMainState(), NclStateType.sleeping);
+      expect(mCustom.getMainState(), NclStateType.sleeping);
+      expect(mPulse.getMainState(), NclStateType.sleeping);
+
+      doc.tick(500);
+      expect(mPulse.getMainState(), NclStateType.occurring);
+      expect(mCustom.getMainState(), NclStateType.sleeping);
+      expect(mLiteral.getMainState(), NclStateType.sleeping);
+
+      doc.tick(400);
+      expect(mPulse.getMainState(), NclStateType.sleeping);
+
+      doc.tick(600);
+      expect(mCustom.getMainState(), NclStateType.occurring);
+      expect(mPulse.getMainState(), NclStateType.occurring);
+      expect(mLiteral.getMainState(), NclStateType.sleeping);
+
+      doc.tick(400);
+      expect(mPulse.getMainState(), NclStateType.sleeping);
+
+      doc.tick(100);
+      expect(mLiteral.getMainState(), NclStateType.occurring);
+
+      doc.tick(500);
+      expect(mPulse.getMainState(), NclStateType.occurring);
+
+      doc.tick(400);
+      expect(mPulse.getMainState(), NclStateType.sleeping);
+
+      doc.tick(1000);
+      expect(mPulse.getMainState(), NclStateType.sleeping);
+    });
+  });
 }

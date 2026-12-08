@@ -482,12 +482,130 @@ class NclScheduler {
     }
   }
 
+  Element? _getConnectorForLink(Link link) {
+    final xconn = link.rawAttributes['xconnector'];
+    if (xconn == null || xconn.isEmpty) return null;
+    final direct = document.getElementById(xconn);
+    if (direct != null) return direct;
+    if (xconn.contains('#')) {
+      return document.getElementById(xconn.split('#').last);
+    }
+    return null;
+  }
+
+  Element? _findSimpleAction(Element connector, String role) {
+    Element? search(Element el) {
+      if ((el.xmlTagName == 'simpleAction' || el.xmlTagName == 'action') &&
+          el.rawAttributes['role'] == role) {
+        return el;
+      }
+      for (final ch in el.children) {
+        final found = search(ch);
+        if (found != null) return found;
+      }
+      return null;
+    }
+
+    return search(connector);
+  }
+
+  Element? _findSimpleCondition(Element connector, List<String> roles) {
+    Element? search(Element el) {
+      if (el.xmlTagName == 'simpleCondition' &&
+          roles.contains(el.rawAttributes['role'])) {
+        return el;
+      }
+      for (final ch in el.children) {
+        final found = search(ch);
+        if (found != null) return found;
+      }
+      return null;
+    }
+
+    return search(connector);
+  }
+
+  String? _findParamValue(String paramName, {Bind? bind, required Link link}) {
+    if (bind != null) {
+      for (final child in bind.children) {
+        if (child is BindParam &&
+            child.name == paramName &&
+            child.value != null) {
+          return child.value;
+        }
+      }
+    }
+    for (final child in link.children) {
+      if (child is LinkParam &&
+          child.name == paramName &&
+          child.value != null) {
+        return child.value;
+      }
+      if (child is BindParam &&
+          child.name == paramName &&
+          child.value != null) {
+        return child.value;
+      }
+    }
+    return null;
+  }
+
+  String? _resolveParameter(
+    String? rawValue, {
+    Bind? bind,
+    required Link link,
+  }) {
+    if (rawValue == null) return null;
+    final trimmed = rawValue.trim();
+    if (!trimmed.startsWith(r'$')) return trimmed;
+    final paramName = trimmed.substring(1);
+    return _findParamValue(paramName, bind: bind, link: link);
+  }
+
+  bool _checkConnectorConditions(Link link) {
+    final connector = _getConnectorForLink(link);
+    if (connector == null) return true;
+    final cond = connector.children
+        .where(
+          (c) =>
+              c.xmlTagName == 'compoundCondition' ||
+              c.xmlTagName == 'simpleCondition' ||
+              c.xmlTagName == 'assessmentStatement' ||
+              c.xmlTagName == 'compoundStatement',
+        )
+        .firstOrNull;
+    if (cond == null) return true;
+    return _evaluateCondition(cond, link);
+  }
+
   bool _evaluateCondition(Element cond, Link link) {
     if (cond.xmlTagName == 'simpleCondition') {
       return true;
     }
     if (cond.xmlTagName == 'assessmentStatement') {
       return _evaluateAssessment(cond, link);
+    }
+    if (cond.xmlTagName == 'compoundStatement') {
+      final operator = cond.rawAttributes['operator'] ?? 'and';
+      final isNegated =
+          cond.rawAttributes['isNegated']?.toLowerCase() == 'true';
+      final results = cond.children
+          .where(
+            (c) =>
+                c.xmlTagName == 'assessmentStatement' ||
+                c.xmlTagName == 'compoundStatement',
+          )
+          .map((c) => _evaluateCondition(c, link))
+          .toList();
+      final bool result;
+      if (results.isEmpty) {
+        result = true;
+      } else if (operator == 'or') {
+        result = results.any((r) => r);
+      } else {
+        result = results.every((r) => r);
+      }
+      return isNegated ? !result : result;
     }
     if (cond.xmlTagName == 'compoundCondition') {
       final operator = cond.rawAttributes['operator'] ?? 'and';
@@ -503,58 +621,89 @@ class NclScheduler {
     return true;
   }
 
-  bool _evaluateAssessment(Element assessment, Link link) {
-    final attrAssess = assessment.children
-        .where((c) => c.xmlTagName == 'attributeAssessment')
-        .firstOrNull;
-    final valueAssess = assessment.children
-        .where((c) => c.xmlTagName == 'valueAssessment')
-        .firstOrNull;
-    if (attrAssess == null || valueAssess == null) return true;
-
+  String? _resolveAttributeAssessment(Element attrAssess, Link link) {
     final role = attrAssess.rawAttributes['role'];
-    final comparator = assessment.rawAttributes['comparator'] ?? 'eq';
-    var targetValue = valueAssess.rawAttributes['value'] ?? '';
-
-    if (targetValue.startsWith('\$')) {
-      final paramName = targetValue.substring(1);
-      final bindParam = link.children
-          .whereType<BindParam>()
-          .where((bp) => bp.name == paramName)
-          .firstOrNull;
-      if (bindParam != null && bindParam.value != null) {
-        targetValue = bindParam.value!;
-      } else {
-        final paramEl = link.children
-            .where((c) => c.rawAttributes['name'] == paramName)
-            .firstOrNull;
-        if (paramEl != null && paramEl.rawAttributes['value'] != null) {
-          targetValue = paramEl.rawAttributes['value']!;
-        }
-      }
-    }
-
+    if (role == null) return null;
     final bind = link.children
         .whereType<Bind>()
         .where((b) => b.role == role)
         .firstOrNull;
-    if (bind == null || bind.component == null) return false;
+    if (bind == null || bind.component == null) return null;
 
     final targetNode = document.getNodeById(bind.component!);
-    if (targetNode == null) return false;
+    if (targetNode == null) return null;
 
-    String currentValue = '';
     final isProperty =
         attrAssess.rawAttributes['attributeType'] == 'nodeProperty';
+    String value;
     if (isProperty && bind.interface != null) {
-      currentValue =
-          document.getPropertyValue(targetNode, bind.interface!) ?? '';
+      value = document.getPropertyValue(targetNode, bind.interface!) ?? '';
     } else {
-      currentValue = NclEvent.getNclEventStateAsString(
+      value = NclEvent.getNclEventStateAsString(
         targetNode.getMainState(),
       ).toLowerCase();
     }
 
+    final rawOffset = attrAssess.rawAttributes['offset'];
+    if (rawOffset != null && rawOffset.isNotEmpty) {
+      final resolvedOffset =
+          _resolveParameter(rawOffset, bind: bind, link: link) ?? rawOffset;
+      final baseNum = double.tryParse(value);
+      final offsetNum = double.tryParse(resolvedOffset);
+      if (baseNum != null && offsetNum != null) {
+        final sum = baseNum + offsetNum;
+        value = sum == sum.truncateToDouble()
+            ? sum.toInt().toString()
+            : sum.toString();
+      }
+    }
+    return value;
+  }
+
+  bool _evaluateAssessment(Element assessment, Link link) {
+    final attrAssessments = assessment.children
+        .where((c) => c.xmlTagName == 'attributeAssessment')
+        .toList();
+    final valueAssess = assessment.children
+        .where((c) => c.xmlTagName == 'valueAssessment')
+        .firstOrNull;
+    if (attrAssessments.isEmpty) return true;
+
+    final firstAttr = attrAssessments.first;
+    final firstBind = link.children
+        .whereType<Bind>()
+        .where((b) => b.role == firstAttr.rawAttributes['role'])
+        .firstOrNull;
+    final currentValue = _resolveAttributeAssessment(firstAttr, link);
+    if (currentValue == null) return false;
+
+    String targetValue;
+    if (valueAssess != null) {
+      final rawTarget = valueAssess.rawAttributes['value'] ?? '';
+      if (rawTarget.startsWith(r'$')) {
+        final paramName = rawTarget.substring(1);
+        final resolved =
+            _findParamValue(paramName, bind: firstBind, link: link);
+        if (resolved != null) {
+          targetValue = resolved;
+        } else {
+          final paramEl = link.children
+              .where((c) => c.rawAttributes['name'] == paramName)
+              .firstOrNull;
+          targetValue = paramEl?.rawAttributes['value'] ?? rawTarget;
+        }
+      } else {
+        targetValue = rawTarget;
+      }
+    } else if (attrAssessments.length >= 2) {
+      final secondValue = _resolveAttributeAssessment(attrAssessments[1], link);
+      if (secondValue == null) return false;
+      targetValue = secondValue;
+    } else {
+      return true;
+    }
+
+    final comparator = assessment.rawAttributes['comparator'] ?? 'eq';
     switch (comparator) {
       case 'eq':
         return currentValue.toLowerCase() == targetValue.toLowerCase();
@@ -615,149 +764,12 @@ class NclScheduler {
             );
       }
 
-      if (triggered) {
-        final xconn = link.rawAttributes['xconnector'];
-        if (xconn != null) {
-          final connId = xconn.contains('#') ? xconn.split('#')[1] : xconn;
-          final connector = document.getElementById(connId);
-          if (connector != null) {
-            final cond = connector.children.firstWhere(
-              (c) =>
-                  c.xmlTagName == 'compoundCondition' ||
-                  c.xmlTagName == 'simpleCondition' ||
-                  c.xmlTagName == 'assessmentStatement',
-              orElse: () => null as dynamic,
-            );
-            if (!_evaluateCondition(cond, link)) {
-              triggered = false;
-            }
-          }
-        }
+      if (triggered && !_checkConnectorConditions(link)) {
+        triggered = false;
       }
 
       if (triggered) {
-        for (var bind in link.children.whereType<Bind>()) {
-          final actionStr = bind.role;
-          if (actionStr != null &&
-              (actionStr == 'start' ||
-                  actionStr == 'stop' ||
-                  actionStr == 'abort' ||
-                  actionStr == 'pause' ||
-                  actionStr == 'resume' ||
-                  actionStr == 'set')) {
-            if (bind.component != null) {
-              final bindNode = document.getNodeById(bind.component!);
-              if (bindNode != null) {
-                final actionType = NclEvent.getStringAsActionType(actionStr);
-                var targetNclEvent = actionType == NclActionType.set
-                    ? bindNode.getPropertyNclEvent(bind.interface ?? '')
-                    : bindNode.getMainNclEvent();
-
-                int delayMs = 0;
-                int durationMs = 0;
-                for (var child in bind.children) {
-                  if (child is BindParam) {
-                    if (child.name == 'delay') {
-                      delayMs = _parseTimeMs(child.value) ?? 0;
-                    } else if (child.name == 'duration') {
-                      durationMs = _parseTimeMs(child.value) ?? 0;
-                    }
-                  }
-                }
-                if (delayMs == 0) {
-                  for (var child in link.children) {
-                    if (child is BindParam) {
-                      if (child.name == 'delay') {
-                        delayMs = _parseTimeMs(child.value) ?? 0;
-                      } else if (child.name == 'duration') {
-                        durationMs = _parseTimeMs(child.value) ?? 0;
-                      }
-                    }
-                  }
-                }
-
-                if (actionType != NclActionType.set &&
-                    bindNode is Context &&
-                    bind.interface != null) {
-                  final ports = bindNode.children.whereType<Port>().where(
-                        (p) => p.id == bind.interface,
-                      );
-                  if (ports.isNotEmpty) {
-                    final port = ports.first;
-                    if (port.component != null) {
-                      final targetNode = document.getNodeById(port.component!);
-                      if (targetNode != null) {
-                        targetNclEvent = targetNode.getMainNclEvent();
-                      }
-                    }
-                  }
-                } else if (actionType != NclActionType.set &&
-                    bind.interface != null &&
-                    bindNode is! Context) {
-                  final areas = bindNode.children.whereType<Area>().where(
-                        (a) => a.id == bind.interface,
-                      );
-                  if (areas.isNotEmpty) {
-                    targetNclEvent = bindNode.getAreaNclEvent(bind.interface!);
-                    if (actionType == NclActionType.start &&
-                        bindNode.getMainState() == NclStateType.sleeping) {
-                      stackNclAction(
-                        bindNode.getMainNclEvent(),
-                        NclActionType.start,
-                        delay: delayMs,
-                      );
-                    }
-                  }
-                }
-
-                if (actionType != NclActionType.set && bindNode is Switch) {
-                  if (actionType == NclActionType.stop) {
-                    for (var child in bindNode.children) {
-                      if (child is Node &&
-                          child.getMainState() != NclStateType.sleeping) {
-                        stackNclAction(
-                          child.getMainNclEvent(),
-                          NclActionType.stop,
-                          delay: delayMs,
-                        );
-                      }
-                    }
-                    continue;
-                  } else {
-                    final activeNode = document.resolveSwitch(bindNode);
-                    if (activeNode != null) {
-                      targetNclEvent = activeNode.getMainNclEvent();
-                    }
-                  }
-                }
-                String? setValue;
-                if (actionType == NclActionType.set) {
-                  setValue = _resolveSetValue(bind, link);
-                  if (setValue == null) {
-                    continue;
-                  }
-                }
-                if (actionType == NclActionType.set && durationMs > 0) {
-                  stackNclAction(targetNclEvent, NclActionType.start,
-                      delay: delayMs);
-                  stackNclAction(
-                    targetNclEvent,
-                    NclActionType.set,
-                    delay: delayMs + durationMs,
-                    value: setValue,
-                  );
-                } else {
-                  stackNclAction(
-                    targetNclEvent,
-                    actionType,
-                    delay: delayMs,
-                    value: setValue,
-                  );
-                }
-              }
-            }
-          }
-        }
+        _executeTriggeredLink(link);
       }
     }
 
@@ -875,53 +887,31 @@ class NclScheduler {
                   b.interface == null);
           if (!compMatch) return false;
 
-          final hasKeyParam = b.children.whereType<BindParam>().any(
-                    (bp) => bp.name == 'keyCode' || bp.name == 'key',
-                  ) ||
-              link.children.whereType<BindParam>().any(
-                    (bp) => bp.name == 'keyCode' || bp.name == 'key',
-                  );
-          if (!hasKeyParam) {
+          final connector = _getConnectorForLink(link);
+          final selectCond = connector != null
+              ? _findSimpleCondition(connector, const ['onSelection', 'onSelect'])
+              : null;
+          final condKeyAttr = selectCond?.rawAttributes['key'];
+          String? expectedKey;
+          if (condKeyAttr != null && condKeyAttr.isNotEmpty) {
+            expectedKey = _resolveParameter(condKeyAttr, bind: b, link: link);
+          }
+          expectedKey ??= _findParamValue('keyCode', bind: b, link: link) ??
+              _findParamValue('key', bind: b, link: link);
+
+          if (expectedKey == null) {
             return keyCode == 'ENTER' ||
                 keyCode == 'OK' ||
                 keyCode == 'SELECT' ||
                 keyCode.isEmpty;
           }
-          bool keyMatches = b.children.whereType<BindParam>().any(
-                (bp) =>
-                    (bp.name == 'keyCode' || bp.name == 'key') &&
-                    bp.value == keyCode,
-              );
-          if (!keyMatches) {
-            keyMatches = link.children.whereType<BindParam>().any(
-                  (bp) =>
-                      (bp.name == 'keyCode' || bp.name == 'key') &&
-                      bp.value == keyCode,
-                );
-          }
-          return keyMatches;
+          return expectedKey == keyCode;
         }
         return false;
       });
 
-      if (triggered) {
-        final xconn = link.rawAttributes['xconnector'];
-        if (xconn != null) {
-          final connId = xconn.contains('#') ? xconn.split('#')[1] : xconn;
-          final connector = document.getElementById(connId);
-          if (connector != null) {
-            final cond = connector.children.firstWhere(
-              (c) =>
-                  c.xmlTagName == 'compoundCondition' ||
-                  c.xmlTagName == 'simpleCondition' ||
-                  c.xmlTagName == 'assessmentStatement',
-              orElse: () => null as dynamic,
-            );
-            if (!_evaluateCondition(cond, link)) {
-              triggered = false;
-            }
-          }
-        }
+      if (triggered && !_checkConnectorConditions(link)) {
+        triggered = false;
       }
 
       if (triggered) {
@@ -1005,24 +995,8 @@ class NclScheduler {
         return false;
       });
 
-      if (triggered) {
-        final xconn = link.rawAttributes['xconnector'];
-        if (xconn != null) {
-          final connId = xconn.contains('#') ? xconn.split('#')[1] : xconn;
-          final connector = document.getElementById(connId);
-          if (connector != null) {
-            final cond = connector.children.firstWhere(
-              (c) =>
-                  c.xmlTagName == 'compoundCondition' ||
-                  c.xmlTagName == 'simpleCondition' ||
-                  c.xmlTagName == 'assessmentStatement',
-              orElse: () => null as dynamic,
-            );
-            if (!_evaluateCondition(cond, link)) {
-              triggered = false;
-            }
-          }
-        }
+      if (triggered && !_checkConnectorConditions(link)) {
+        triggered = false;
       }
 
       if (triggered) {
@@ -1039,6 +1013,52 @@ class NclScheduler {
         }
       }
     }
+  }
+
+  ({int delayMs, int durationMs, int repeat, int repeatDelayMs})
+      _resolveActionTiming(Bind bind, Link link, String actionRole) {
+    final connector = _getConnectorForLink(link);
+    final simpleAction =
+        connector != null ? _findSimpleAction(connector, actionRole) : null;
+
+    int? resolveTimeAttr(String attrName) {
+      final raw = simpleAction?.rawAttributes[attrName];
+      if (raw != null && raw.isNotEmpty) {
+        final resolved = _resolveParameter(raw, bind: bind, link: link);
+        if (resolved != null) {
+          return _parseTimeMs(resolved);
+        }
+        return null;
+      }
+      final direct = _findParamValue(attrName, bind: bind, link: link);
+      if (direct != null) {
+        return _parseTimeMs(direct);
+      }
+      return null;
+    }
+
+    final delayMs = resolveTimeAttr('delay') ?? 0;
+    final durationMs = resolveTimeAttr('duration') ?? 0;
+    final repeatDelayMs = resolveTimeAttr('repeatDelay') ?? 0;
+
+    int repeat = 1;
+    final rawRepeat = simpleAction?.rawAttributes['repeat'];
+    final resolvedRepeat = rawRepeat != null && rawRepeat.isNotEmpty
+        ? _resolveParameter(rawRepeat, bind: bind, link: link)
+        : _findParamValue('repeat', bind: bind, link: link);
+    if (resolvedRepeat != null) {
+      final parsedRepeat = int.tryParse(resolvedRepeat.trim());
+      if (parsedRepeat != null && parsedRepeat > 1) {
+        repeat = parsedRepeat;
+      }
+    }
+
+    return (
+      delayMs: delayMs,
+      durationMs: durationMs,
+      repeat: repeat,
+      repeatDelayMs: repeatDelayMs,
+    );
   }
 
   void _executeTriggeredLink(Link link) {
@@ -1060,29 +1080,10 @@ class NclScheduler {
                 ? bindNode.getPropertyNclEvent(bind.interface ?? '')
                 : bindNode.getMainNclEvent();
 
-            int delayMs = 0;
-            int durationMs = 0;
-            for (var child in bind.children) {
-              if (child is BindParam) {
-                if (child.name == 'delay') {
-                  delayMs = _parseTimeMs(child.value) ?? 0;
-                } else if (child.name == 'duration') {
-                  durationMs = _parseTimeMs(child.value) ?? 0;
-                }
-              }
-            }
-            if (delayMs == 0) {
-              for (var child in link.children) {
-                if (child is BindParam) {
-                  if (child.name == 'delay') {
-                    delayMs = _parseTimeMs(child.value) ?? 0;
-                  } else if (child.name == 'duration') {
-                    durationMs = _parseTimeMs(child.value) ?? 0;
-                  }
-                }
-              }
-            }
+            final timing = _resolveActionTiming(bind, link, actionStr);
+            final durationMs = timing.durationMs;
 
+            bool isAreaStart = false;
             if (actionType != NclActionType.set &&
                 bindNode is Context &&
                 bind.interface != null) {
@@ -1108,25 +1109,27 @@ class NclScheduler {
                 targetNclEvent = bindNode.getAreaNclEvent(bind.interface!);
                 if (actionType == NclActionType.start &&
                     bindNode.getMainState() == NclStateType.sleeping) {
-                  stackNclAction(
-                    bindNode.getMainNclEvent(),
-                    NclActionType.start,
-                    delay: delayMs,
-                  );
+                  isAreaStart = true;
                 }
               }
             }
 
             if (actionType != NclActionType.set && bindNode is Switch) {
               if (actionType == NclActionType.stop) {
-                for (var child in bindNode.children) {
-                  if (child is Node &&
-                      child.getMainState() != NclStateType.sleeping) {
-                    stackNclAction(
-                      child.getMainNclEvent(),
-                      NclActionType.stop,
-                      delay: delayMs,
-                    );
+                for (int occurrence = 0;
+                    occurrence < timing.repeat;
+                    occurrence++) {
+                  final occurrenceDelay =
+                      timing.delayMs + occurrence * timing.repeatDelayMs;
+                  for (var child in bindNode.children) {
+                    if (child is Node &&
+                        child.getMainState() != NclStateType.sleeping) {
+                      stackNclAction(
+                        child.getMainNclEvent(),
+                        NclActionType.stop,
+                        delay: occurrenceDelay,
+                      );
+                    }
                   }
                 }
                 continue;
@@ -1144,22 +1147,37 @@ class NclScheduler {
                 continue;
               }
             }
-            if (actionType == NclActionType.set && durationMs > 0) {
-              stackNclAction(targetNclEvent, NclActionType.start,
-                  delay: delayMs);
-              stackNclAction(
-                targetNclEvent,
-                NclActionType.set,
-                delay: delayMs + durationMs,
-                value: setValue,
-              );
-            } else {
-              stackNclAction(
-                targetNclEvent,
-                actionType,
-                delay: delayMs,
-                value: setValue,
-              );
+
+            for (int occurrence = 0; occurrence < timing.repeat; occurrence++) {
+              final occurrenceDelay =
+                  timing.delayMs + occurrence * timing.repeatDelayMs;
+              if (isAreaStart) {
+                stackNclAction(
+                  bindNode.getMainNclEvent(),
+                  NclActionType.start,
+                  delay: occurrenceDelay,
+                );
+              }
+              if (actionType == NclActionType.set && durationMs > 0) {
+                stackNclAction(
+                  targetNclEvent,
+                  NclActionType.start,
+                  delay: occurrenceDelay,
+                );
+                stackNclAction(
+                  targetNclEvent,
+                  NclActionType.set,
+                  delay: occurrenceDelay + durationMs,
+                  value: setValue,
+                );
+              } else {
+                stackNclAction(
+                  targetNclEvent,
+                  actionType,
+                  delay: occurrenceDelay,
+                  value: setValue,
+                );
+              }
             }
           }
         }
@@ -1253,51 +1271,16 @@ class NclScheduler {
 
   String? _resolveSetValue(Bind bind, Link link) {
     String? rawValue;
-    for (var child in bind.children) {
-      if (child is BindParam &&
-          (child.name == 'value' || child.name == 'var')) {
-        rawValue = child.value;
-        break;
-      }
+    final connector = _getConnectorForLink(link);
+    final setAction =
+        connector != null ? _findSimpleAction(connector, 'set') : null;
+    if (setAction != null) {
+      rawValue = setAction.rawAttributes['value'];
     }
-    if (rawValue == null && bind.rawAttributes.containsKey('value')) {
-      rawValue = bind.rawAttributes['value'];
-    }
-    if (rawValue == null) {
-      for (var child in link.children) {
-        if (child is BindParam &&
-            (child.name == 'value' || child.name == 'var')) {
-          rawValue = child.value;
-          break;
-        }
-      }
-    }
-    if (rawValue == null) {
-      final xconn = link.rawAttributes['xconnector'];
-      if (xconn != null) {
-        final connId = xconn.contains('#') ? xconn.split('#')[1] : xconn;
-        final connector = document.getElementById(connId);
-        if (connector != null) {
-          Element? findAction(Element el) {
-            if (el.rawAttributes['role'] == 'set' &&
-                (el.xmlTagName == 'simpleAction' ||
-                    el.xmlTagName == 'action')) {
-              return el;
-            }
-            for (var ch in el.children) {
-              final res = findAction(ch);
-              if (res != null) return res;
-            }
-            return null;
-          }
-
-          final action = findAction(connector);
-          if (action != null) {
-            rawValue = action.rawAttributes['value'];
-          }
-        }
-      }
-    }
+    final fallbackValue = _findParamValue('value', bind: bind, link: link) ??
+        _findParamValue('var', bind: bind, link: link) ??
+        bind.rawAttributes['value'];
+    rawValue ??= fallbackValue;
 
     if (rawValue == null) {
       return null;
@@ -1308,20 +1291,14 @@ class NclScheduler {
     }
 
     var roleName = rawValue.substring(1);
-    final param = bind.children
-            .whereType<BindParam>()
-            .where((bp) => bp.name == roleName)
-            .firstOrNull ??
-        link.children
-            .whereType<BindParam>()
-            .where((bp) => bp.name == roleName)
-            .firstOrNull;
+    final paramValue = _findParamValue(roleName, bind: bind, link: link);
+    final bool resolvedFromParam = paramValue != null;
 
-    if (param != null && param.value != null) {
-      if (param.value!.startsWith(r'$')) {
-        roleName = param.value!.substring(1);
+    if (paramValue != null) {
+      if (paramValue.startsWith(r'$')) {
+        roleName = paramValue.substring(1);
       } else {
-        return param.value;
+        return paramValue;
       }
     }
 
@@ -1331,6 +1308,11 @@ class NclScheduler {
         .toList();
 
     if (matchingBinds.isEmpty) {
+      if (!resolvedFromParam && fallbackValue != null) {
+        if (!fallbackValue.startsWith(r'$')) {
+          return fallbackValue;
+        }
+      }
       return null;
     }
 
@@ -1374,15 +1356,16 @@ class NclScheduler {
 
   int? _parseTimeMs(String? timeStr) {
     if (timeStr == null) return null;
-    if (timeStr.endsWith('ms')) {
-      return int.tryParse(timeStr.replaceAll('ms', ''));
-    } else if (timeStr.endsWith('s')) {
-      final s = double.tryParse(timeStr.replaceAll('s', ''));
+    final trimmed = timeStr.trim();
+    if (trimmed.endsWith('ms')) {
+      return int.tryParse(trimmed.substring(0, trimmed.length - 2).trim());
+    } else if (trimmed.endsWith('s')) {
+      final s = double.tryParse(trimmed.substring(0, trimmed.length - 1).trim());
       if (s != null) {
         return (s * 1000).toInt();
       }
     }
-    return int.tryParse(timeStr);
+    return int.tryParse(trimmed);
   }
 
   bool _isCursorKey(String keyCode) {
