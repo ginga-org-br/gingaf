@@ -2,9 +2,10 @@ MAKEFLAGS += -s --no-print-directory
 .DEFAULT_GOAL := help
 $(if $(filter Windows_NT,$(OS)),$(if $(shell where printf 2>nul),,$(error coreutils is not installed. Please run: winget install coreutils)))
 
-.PHONY: help deps deps-host deps-android format build build-web build-android release release-web release-android publish test test-linux-distros dartdoc clean run-example run-playground-web run-playground-desktop deploy-folder integration_test
+.PHONY: help deps deps-js deps-host deps-android format build build-web build-js build-android release release-web release-android publish publish-npm-dry-run publish-npm package-js test test-js test-linux-distros dartdoc clean run-example run-playground-web serve-cdn run-playground-desktop deploy-folder integration_test
 
 BASE_HREF ?= /
+CDN_PORT ?= 5174
 
 VERSION ?= $(firstword $(subst +, ,$(patsubst version:%,%,$(filter version:%,$(subst version: ,version:,$(file <pubspec.yaml))))))
 
@@ -40,19 +41,26 @@ help:
 		"" \
 		"Targets:" \
 		"  deps                                         Install dependencies for Flutter workspace" \
+		"  deps-js                                      Install Node.js dependencies for npm/jsDelivr bundle" \
 		"  deps-host                                    Install host OS dependencies" \
 		"  deps-android                                 Install Android SDK and emulator dependencies" \
 		"  format                                       Format Dart code across workspace" \
 		"  build                                        Build application for current host OS" \
 		"  build-web                                    Build application for web" \
+		"  build-js                                     Build npm and jsDelivr web distribution in dist/" \
 		"  build-android                                Build application for Android" \
 		"  release                                      Build and package release for current host OS" \
 		"  release-web                                  Build and package release for web" \
 		"  release-android                              Build and package release for Android" \
+		"  package-js                                   Build, test, and pack @ginga-org-br/gingaf tarball" \
 		"  publish                                      Publish release to GitHub" \
+		"  publish-npm-dry-run                          Verify @ginga-org-br/gingaf npm publish without uploading" \
+		"  publish-npm                                  Publish @ginga-org-br/gingaf to npm" \
 		"  run-playground-web                           Serve web player and playground" \
+		"  serve-cdn                                    Serve local dist/ as a simulated jsDelivr CDN" \
 		"  run-playground-desktop                       Run playground on current desktop OS" \
 		"  test                                         Run tests for Flutter workspace" \
+		"  test-js                                      Run Node.js and package tests" \
 		"  test-linux-distros                           Test Linux release across Ubuntu 22.04, 24.04, 26.04" \
 		"  dartdoc                                      Generate Dart documentation" \
 		"  clean                                        Clean build artifacts" \
@@ -65,13 +73,16 @@ help:
 
 deps: .dart_tool/package_config.json
 
+deps-js:
+	npm install --no-audit --no-fund
+
 deps-host:
 	$(DEPS_HOST_CMD)
 
 deps-android:
 	$(DEPS_ANDROID_CMD)
 
-WEB_SOURCES = $(wildcard lib/*.dart lib/*/*.dart packages/*/lib/*.dart packages/*/lib/*/*.dart web/*)
+WEB_SOURCES = $(wildcard lib/*.dart lib/*/*.dart packages/*/lib/*.dart packages/*/lib/*/*.dart web/* web/*/*)
 
 build/web/main.dart.js: .dart_tool/package_config.json $(WEB_SOURCES)
 	flutter build web --no-pub --release
@@ -83,6 +94,22 @@ build: deps
 build-web: deps
 	flutter build web --no-pub --release
 	@touch -c build/web/main.dart.js
+
+build-js: deps-js build/web/main.dart.js
+	npm run build
+
+test-js: build-js
+	npm test
+
+package-js: test-js
+	rm -f *.tgz
+	npm pack
+
+publish-npm-dry-run: package-js
+	npm publish --dry-run --access public
+
+publish-npm: package-js
+	npm publish --access public
 
 build-android: deps
 	flutter build apk --no-pub --release
@@ -123,11 +150,16 @@ publish:
 	$(if $(strip $(RELEASE_FILES)),,$(error No release artifacts found to publish for v$(VERSION)))
 	gh release upload v$(VERSION) $(strip $(RELEASE_FILES)) --clobber || gh release create v$(VERSION) $(strip $(RELEASE_FILES)) --generate-notes
 
-run-playground-web: build-web
+run-playground-web: build-js
 	@printf "\n   playground alone:        http://localhost:5173/gingaf/playground/\n"
 	@printf "   playground with app:     http://localhost:5173/gingaf/playground/?app=https://raw.githubusercontent.com/ginga-org-br/gingaf/refs/heads/main/examples/video.ncl\n"
-	@printf "   player with app:         http://localhost:5173/gingaf/?app=https://raw.githubusercontent.com/ginga-org-br/gingaf/refs/heads/main/examples/video.ncl\n\n"
-	node serve.js
+	@printf "   player with app:         http://localhost:5173/gingaf/?app=https://raw.githubusercontent.com/ginga-org-br/gingaf/refs/heads/main/examples/video.ncl\n"
+	@printf "   local jsDelivr CDN:      http://localhost:$(CDN_PORT)/gingaf.min.js\n\n"
+	node scripts/serve-playground.mjs --cdn-port $(CDN_PORT)
+
+serve-cdn: build-js
+	@printf "   local jsDelivr CDN:      http://127.0.0.1:$(CDN_PORT)/gingaf.min.js\n"
+	node scripts/serve-playground.mjs --cdn-only --cdn-port $(CDN_PORT)
 
 run-playground-desktop: deps
 	flutter run --release --no-pub -d $(DEVICE) --dart-define='GINGA_CONFIG={playground:true}' || true
@@ -140,7 +172,7 @@ deploy-folder: build-web
 
 clean:
 	flutter clean
-	rm -rf build/web dartdoc/api node/dist node/gingaf
+	rm -rf build/web dartdoc/api dist *.tgz
 
 define check-app
 	$(if $(app),,$(error Please specify app (e.g. app=video.ncl)))

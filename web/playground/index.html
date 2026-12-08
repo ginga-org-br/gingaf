@@ -9,8 +9,22 @@
   <script>
     const currentUrl = new URL(window.location.href);
     const params = currentUrl.searchParams;
-    if (!params.has('playground')) {
-      params.set('playground', 'true');
+    let configObj = {};
+    const rawConfig = params.get('config');
+    if (rawConfig) {
+      try {
+        const parsed = JSON.parse(rawConfig);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          configObj = parsed;
+        }
+      } catch (_) {}
+    }
+    if (configObj.playground === undefined) {
+      configObj.playground = true;
+    }
+    const appParam = params.get('app');
+    if (appParam && !configObj.app) {
+      configObj.app = appParam;
     }
     let pathname = currentUrl.pathname;
     if (pathname.endsWith('/index.html')) {
@@ -20,7 +34,7 @@
       pathname += '/';
     }
     const targetUrl = new URL('../', currentUrl.origin + pathname);
-    targetUrl.search = params.toString();
+    targetUrl.searchParams.set('config', JSON.stringify(configObj));
     targetUrl.hash = currentUrl.hash;
     window.location.replace(targetUrl.href);
   </script>

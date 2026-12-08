@@ -644,3 +644,7 @@ fabric.properties
 # End of https://www.toptal.com/developers/gitignore/api/intellij+all
 gingaf-v*.zip
 gingaf-v*x64/*
+dist/
+node_modules/
+*.tgz
+!js/examples/node-express/index.js

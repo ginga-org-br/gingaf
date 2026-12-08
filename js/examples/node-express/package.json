@@ -1,0 +1,13 @@
+{
+  "name": "example-node-express",
+  "description": "Express application example utilizing @ginga-org-br/gingaf",
+  "private": true,
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "@ginga-org-br/gingaf": "file:../../..",
+    "express": "^4.19.2"
+  }
+}
