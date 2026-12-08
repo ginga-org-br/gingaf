@@ -64,8 +64,18 @@
   <script>
     (function () {
       const q = new URLSearchParams(location.search);
-      const isTruthy = (k) => q.has(k) && !['false', '0', 'no', 'off'].includes((q.get(k) || '').trim().toLowerCase());
-      if (window.parent === window && !isTruthy('tv30testbed') && !isTruthy('overlay')) {
+      const isTruthy = (v) => v === true || (typeof v === 'string' && !['', 'false', '0', 'no', 'off'].includes(v.trim().toLowerCase()));
+      let isOverlay = false;
+      const rawConfig = (q.get('config') || '').trim();
+      if (rawConfig.startsWith('{')) {
+        try {
+          const parsed = JSON.parse(rawConfig);
+          if (parsed && typeof parsed === 'object' && isTruthy(parsed.overlay) && !isTruthy(parsed.playground)) {
+            isOverlay = true;
+          }
+        } catch (_) {}
+      }
+      if (!isOverlay) {
         document.body.style.backgroundColor = '#000000';
       }
     })();

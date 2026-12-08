@@ -101,16 +101,24 @@ void notifyParentAppExited() {
 
 bool isTv30Testbed() {
   try {
-    final query = Uri.parse(web.window.location.href).queryParameters;
-    final rawConfig = query['config']?.trim();
+    final uri = Uri.parse(web.window.location.href);
+    final rawConfig = uri.queryParameters['config']?.trim();
     if (rawConfig != null && rawConfig.startsWith('{')) {
       final decoded = json5Decode(rawConfig);
-      if (decoded is Map && parseBoolFlag(decoded['overlay']) == true) {
-        return true;
+      if (decoded is Map) {
+        if (parseBoolFlag(decoded['playground']) == true) {
+          return false;
+        }
+        if (parseBoolFlag(decoded['overlay']) == true) {
+          return true;
+        }
       }
     }
-    final parent = web.window.parent;
-    if (parent != null && parent != web.window) {
+    final hostOverrides = getWebHostConfigOverrides();
+    if (parseBoolFlag(hostOverrides['playground']) == true) {
+      return false;
+    }
+    if (parseBoolFlag(hostOverrides['overlay']) == true) {
       return true;
     }
   } catch (_) {}
@@ -118,11 +126,12 @@ bool isTv30Testbed() {
 }
 
 Future<void Function()?> attachTv30Testbed({
+  bool? enabled,
   required void Function(String nclKey) onKey,
   void Function(double time)? onTime,
   void Function(String event)? onStreamEvent,
 }) async {
-  if (!isTv30Testbed()) return null;
+  if (!(enabled ?? isTv30Testbed())) return null;
   await tv30_testbed.loadLibrary();
   return tv30_testbed.subscribeTv30Testbed(
     onKey: onKey,

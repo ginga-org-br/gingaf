@@ -29,6 +29,24 @@ GingafMode parseGingafMode(dynamic raw) {
   );
 }
 
+enum GingaControlsMode {
+  full,
+  playOnly,
+  none,
+}
+
+GingaControlsMode parseGingaControlsMode(dynamic raw) {
+  if (raw is GingaControlsMode) return raw;
+  final str = raw?.toString().trim() ?? '';
+  final lower = str.toLowerCase();
+  for (final mode in GingaControlsMode.values) {
+    if (mode.name == str || mode.name.toLowerCase() == lower) return mode;
+  }
+  throw FormatException(
+    "Invalid GingaControlsMode '$raw'. Expected one of: ${GingaControlsMode.values.map((m) => m.name).join(', ')}",
+  );
+}
+
 int parsePort(dynamic raw, {required String name}) {
   final int? parsed =
       raw is int ? raw : int.tryParse(raw?.toString().trim() ?? '');
@@ -273,6 +291,7 @@ class GingaConfig {
     'mode',
     'app',
     'playground',
+    'controls',
     'ccws',
     'ccwsUrl',
     'discoveryUrl',
@@ -415,6 +434,7 @@ class GingaConfig {
   final bool overlay;
   final bool startMainAv;
   final bool playground;
+  final GingaControlsMode controls;
   final Bounds bounds;
   final List<int> breakpoints;
   final String? remoteDevice;
@@ -447,6 +467,7 @@ class GingaConfig {
     this.overlay = false,
     this.startMainAv = false,
     this.playground = false,
+    this.controls = GingaControlsMode.full,
     this.mainAv = defaultMainAv,
     this.bounds = defaultBounds,
     List<int>? breakpoints,
@@ -484,6 +505,7 @@ class GingaConfig {
     bool? overlay,
     bool? startMainAv,
     bool? playground,
+    GingaControlsMode? controls,
     Bounds? bounds,
     List<int>? breakpoints,
     String? remoteDevice,
@@ -512,6 +534,7 @@ class GingaConfig {
       overlay: overlay ?? this.overlay,
       startMainAv: startMainAv ?? this.startMainAv,
       playground: playground ?? this.playground,
+      controls: controls ?? this.controls,
       bounds: nextBounds,
       breakpoints: breakpoints ?? this.breakpoints,
       remoteDevice: remoteDevice ?? this.remoteDevice,
@@ -775,6 +798,10 @@ class GingaConfig {
         _parseRequiredBool(normalized, 'startMainAv', base.startMainAv);
     final playgroundVal =
         _parseRequiredBool(normalized, 'playground', base.playground);
+    final controlsVal =
+        normalized.containsKey('controls') && normalized['controls'] != null
+            ? parseGingaControlsMode(normalized['controls'])
+            : base.controls;
 
     final boundsVal =
         normalized.containsKey('bounds') && normalized['bounds'] != null
@@ -854,6 +881,7 @@ class GingaConfig {
       overlay: overlayVal,
       startMainAv: startMainAvVal,
       playground: playgroundVal,
+      controls: controlsVal,
       bounds: boundsVal,
       breakpoints: breakpointsVal,
       remoteDevice: remoteDeviceVal,
@@ -910,6 +938,8 @@ class GingaConfig {
       if (includeDefaults || mode != GingafMode.appWithCcws) 'mode': mode.name,
       if (app != null && app!.isNotEmpty) 'app': app,
       if (includeDefaults || playground) 'playground': playground,
+      if (includeDefaults || controls != GingaControlsMode.full)
+        'controls': controls.name,
       if (includeDefaults || ccws) 'ccws': ccws,
       if (ccwsUrl != null && ccwsUrl!.isNotEmpty) 'ccwsUrl': ccwsUrl,
       if (discoveryUrl != null && discoveryUrl!.isNotEmpty)

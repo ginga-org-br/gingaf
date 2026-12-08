@@ -1320,52 +1320,59 @@ class PlaygroundEditorState extends State<PlaygroundEditor> {
               height: 36,
               padding: const EdgeInsets.symmetric(horizontal: 10),
               color: const Color(0xFF181818),
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Image.asset(
-                      'assets/favicon.png',
-                      width: 18,
-                      height: 18,
-                      fit: BoxFit.contain,
-                      errorBuilder: (context, error, stackTrace) => Image.asset(
-                        'packages/playground/assets/favicon.png',
-                        width: 18,
-                        height: 18,
-                        fit: BoxFit.contain,
-                        errorBuilder: (context, error2, stackTrace2) =>
-                            const Icon(
-                          Icons.play_circle_filled,
-                          size: 18,
-                          color: Color(0xFF38BDF8),
-                        ),
+              child: Row(
+                children: [
+                  Flexible(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Image.asset(
+                            'assets/favicon.png',
+                            width: 18,
+                            height: 18,
+                            fit: BoxFit.contain,
+                            errorBuilder: (context, error, stackTrace) =>
+                                Image.asset(
+                              'packages/playground/assets/favicon.png',
+                              width: 18,
+                              height: 18,
+                              fit: BoxFit.contain,
+                              errorBuilder: (context, error2, stackTrace2) =>
+                                  const Icon(
+                                Icons.play_circle_filled,
+                                size: 18,
+                                color: Color(0xFF38BDF8),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          const Text(
+                            'GingaPlayground',
+                            key: Key('playground_branding_title'),
+                            style: TextStyle(
+                              color: Color(0xFFCCCCCC),
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: 0.3,
+                            ),
+                          ),
+                          if (effectiveShowCatalogSelector) ...[
+                            const SizedBox(width: 14),
+                            _buildCatalogSelector(),
+                          ],
+                        ],
                       ),
                     ),
+                  ),
+                  const SizedBox(width: 8),
+                  _buildExecutionControls(),
+                  if (widget.onAddRemoteDevice != null) ...[
                     const SizedBox(width: 8),
-                    const Text(
-                      'GingaPlayground',
-                      key: Key('playground_branding_title'),
-                      style: TextStyle(
-                        color: Color(0xFFCCCCCC),
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 0.3,
-                      ),
-                    ),
-                    if (effectiveShowCatalogSelector) ...[
-                      const SizedBox(width: 14),
-                      _buildCatalogSelector(),
-                    ],
-                    const SizedBox(width: 12),
-                    _buildExecutionControls(),
-                    if (widget.onAddRemoteDevice != null) ...[
-                      const SizedBox(width: 8),
-                      _buildAddRemoteDeviceButton(),
-                    ],
+                    _buildAddRemoteDeviceButton(),
                   ],
-                ),
+                ],
               ),
             ),
           Expanded(
@@ -1602,37 +1609,38 @@ class PlaygroundEditorState extends State<PlaygroundEditor> {
                             height: 22,
                             padding: const EdgeInsets.symmetric(horizontal: 8),
                             color: const Color(0xFF007ACC),
-                            child: Row(
-                              children: [
-                                const Flexible(
-                                  child: Text(
+                            child: SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Text(
                                     'Monaco Editor',
-                                    overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
                                         color: Colors.white, fontSize: 11),
                                   ),
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  'Ln $_cursorLine, Col $_cursorColumn',
-                                  style: const TextStyle(
-                                      color: Colors.white, fontSize: 11),
-                                ),
-                                const SizedBox(width: 8),
-                                const Text(
-                                  'UTF-8',
-                                  style: TextStyle(
-                                      color: Colors.white, fontSize: 11),
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  languageDisplayName,
-                                  style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold),
-                                ),
-                              ],
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    'Ln $_cursorLine, Col $_cursorColumn',
+                                    style: const TextStyle(
+                                        color: Colors.white, fontSize: 11),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  const Text(
+                                    'UTF-8',
+                                    style: TextStyle(
+                                        color: Colors.white, fontSize: 11),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    languageDisplayName,
+                                    style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ],

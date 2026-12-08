@@ -5,12 +5,14 @@ import 'package:json5/json5.dart';
 
 export 'package:gingacc/ginga_config.dart'
     show
+        GingaControlsMode,
         extractRemoteDevicesEmbeddedFromSrc,
         formatBounds,
         normalizeRemoteDeviceClass,
         parseBoolFlag,
         parseBounds,
         parseBreakpoints,
+        parseGingaControlsMode,
         parseGingafMode,
         parsePort,
         parseRemoteDevices,

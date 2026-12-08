@@ -26,6 +26,7 @@ bool isTv30Testbed() => false;
 String? mapTv30TestbedKeyToNclKey(String rawKey) => null;
 
 Future<void Function()?> attachTv30Testbed({
+  bool? enabled,
   required void Function(String nclKey) onKey,
   void Function(double time)? onTime,
   void Function(String event)? onStreamEvent,

@@ -1065,5 +1065,149 @@ void main() {
 
       await tester.pumpWidget(const SizedBox());
     });
+
+    testWidgets(
+        'Playground keeps top bar and run button visible even when overlay is true and viewport is narrow',
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(420, 320);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final gingacc = GingaCC(
+        config: GingaConfig(
+          app: 'examples/video.ncl',
+          playground: true,
+          overlay: true,
+        ),
+      );
+
+      await tester.pumpWidget(Ginga.fromContent(
+        '''<ncl>
+  <body>
+    <port id="init" component="m1"/>
+    <media id="m1" type="text/plain"/>
+  </body>
+</ncl>''',
+        gingacc: gingacc,
+      ));
+      await tester.pump(const Duration(milliseconds: 300));
+
+      final banner = find.byKey(const Key('playground_branding_banner'));
+      final runBtn = find.byKey(const Key('monaco_run_button'));
+      final debugBtn = find.byKey(const Key('monaco_debug_start_button'));
+      final placeholderRun = find.byKey(const Key('placeholder_run_button'));
+
+      expect(banner, findsOneWidget);
+      expect(runBtn, findsOneWidget);
+      expect(debugBtn, findsOneWidget);
+      expect(placeholderRun, findsOneWidget);
+
+      final runRect = tester.getRect(runBtn);
+      final debugRect = tester.getRect(debugBtn);
+      expect(runRect.right, lessThanOrEqualTo(420.0));
+      expect(debugRect.right, lessThanOrEqualTo(420.0));
+
+      await tester.tap(placeholderRun);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(NclWidget), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets(
+        'Playground controls playOnly shows GingaPlayground header with only Play and Stop controls',
+        (WidgetTester tester) async {
+      final gingacc = GingaCC(
+        config: GingaConfig(
+          app: 'examples/video.ncl',
+          playground: true,
+          controls: GingaControlsMode.playOnly,
+        ),
+      );
+
+      await tester.pumpWidget(Ginga.fromContent(
+        '''<ncl>
+  <body>
+    <port id="init" component="m1"/>
+    <media id="m1" type="text/plain"/>
+  </body>
+</ncl>''',
+        gingacc: gingacc,
+      ));
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.byKey(const Key('playground_branding_banner')), findsOneWidget);
+      expect(find.byKey(const Key('playground_branding_title')), findsOneWidget);
+      expect(find.byKey(const Key('monaco_run_button')), findsOneWidget);
+      expect(find.byKey(const Key('monaco_debug_start_button')), findsNothing);
+      expect(find.byKey(const Key('floating_menu_toggle_button')), findsNothing);
+      expect(find.byKey(const Key('catalog_select')), findsNothing);
+      expect(find.byKey(const Key('monaco_stop_button')), findsNothing);
+      expect(find.byKey(const Key('placeholder_run_button')), findsOneWidget);
+      expect(find.text('Click Play to run'), findsOneWidget);
+
+      final titleRect =
+          tester.getRect(find.byKey(const Key('playground_branding_title')));
+      final runRect =
+          tester.getRect(find.byKey(const Key('monaco_run_button')));
+      expect(runRect.left, greaterThan(titleRect.right));
+
+      final editor =
+          tester.widget<PlaygroundEditor>(find.byType(PlaygroundEditor));
+      expect(editor.enableDebugging, isFalse);
+
+      await tester.tap(find.byKey(const Key('monaco_run_button')));
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.byType(NclWidget), findsOneWidget);
+      expect(find.byKey(const Key('playground_branding_banner')), findsOneWidget);
+      expect(find.byKey(const Key('monaco_stop_button')), findsOneWidget);
+      expect(find.byKey(const Key('floating_pause_button')), findsNothing);
+      expect(find.byKey(const Key('floating_restart_button')), findsNothing);
+      expect(find.byKey(const Key('floating_forward_2s_button')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('monaco_stop_button')));
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.byType(NclWidget), findsNothing);
+      expect(find.byKey(const Key('monaco_run_button')), findsOneWidget);
+      expect(find.byKey(const Key('placeholder_run_button')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('placeholder_run_button')));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(NclWidget), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('Playground controls none hides top bar and play/stop buttons',
+        (WidgetTester tester) async {
+      final gingacc = GingaCC(
+        config: GingaConfig(
+          app: 'examples/video.ncl',
+          playground: true,
+          controls: GingaControlsMode.none,
+        ),
+      );
+
+      await tester.pumpWidget(Ginga.fromContent(
+        '''<ncl>
+  <body>
+    <port id="init" component="m1"/>
+    <media id="m1" type="text/plain"/>
+  </body>
+</ncl>''',
+        gingacc: gingacc,
+      ));
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.byKey(const Key('playground_branding_banner')), findsNothing);
+      expect(find.byKey(const Key('placeholder_run_button')), findsNothing);
+      expect(find.byKey(const Key('monaco_stop_button')), findsNothing);
+      expect(find.text('No running application'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+    });
   });
 }

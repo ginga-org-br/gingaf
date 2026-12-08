@@ -5,11 +5,14 @@ export const ENGINE_REVISION: string =
     ? __FLUTTER_ENGINE_REVISION__
     : '';
 
+export type GingaControlsMode = 'full' | 'playOnly' | 'none';
+
 export interface GingaMountOptions {
   app?: string;
   src?: string;
   config?: string | Record<string, unknown>;
   playground?: boolean;
+  controls?: GingaControlsMode;
   playerUrl?: string;
   runtimeBase?: string;
   canvasKitBaseUrl?: string;
@@ -135,13 +138,15 @@ export function buildHostGingaConfig(
   const app = (options.app ?? options.src)?.trim();
   const hasApp = Boolean(app && app.length > 0);
   const hasPlayground = options.playground !== undefined;
+  const controls = options.controls?.trim();
+  const hasControls = Boolean(controls && controls.length > 0);
   const rawConfig = options.config;
 
   if (rawConfig !== undefined) {
     if (typeof rawConfig === 'string') {
       const trimmed = rawConfig.trim();
       if (trimmed.length > 0) {
-        if (!hasApp && !hasPlayground) {
+        if (!hasApp && !hasPlayground && !hasControls) {
           return trimmed;
         }
         if (trimmed.startsWith('{')) {
@@ -154,6 +159,9 @@ export function buildHostGingaConfig(
               }
               if (hasPlayground && merged.playground === undefined) {
                 merged.playground = options.playground;
+              }
+              if (hasControls && merged.controls === undefined) {
+                merged.controls = controls;
               }
               return merged;
             }
@@ -169,16 +177,25 @@ export function buildHostGingaConfig(
       if (hasPlayground && merged.playground === undefined) {
         merged.playground = options.playground;
       }
+      if (hasControls && merged.controls === undefined) {
+        merged.controls = controls;
+      }
       return merged;
     }
   }
 
-  if (hasApp && !hasPlayground) {
+  if (hasApp && !hasPlayground && !hasControls) {
     return { app };
   }
 
-  if (hasPlayground) {
-    const cfg: Record<string, unknown> = { playground: Boolean(options.playground) };
+  if (hasPlayground || hasControls) {
+    const cfg: Record<string, unknown> = {};
+    if (hasPlayground) {
+      cfg.playground = Boolean(options.playground);
+    }
+    if (hasControls) {
+      cfg.controls = controls;
+    }
     if (hasApp) {
       cfg.app = app;
     }
@@ -407,6 +424,10 @@ export class GingaFPlayerElement extends BaseHTMLElement {
       app: this.getAttribute('app') ?? this.getAttribute('src') ?? undefined,
       config: this.getAttribute('config') ?? undefined,
       playground: parseBooleanAttr(this.getAttribute('playground')),
+      controls:
+        (this.getAttribute('controls')?.trim() as
+          | GingaControlsMode
+          | undefined) || undefined,
       playerUrl: this.getAttribute('player-url') ?? undefined,
       runtimeBase: this.getAttribute('runtime-base') ?? undefined,
       canvasKitBaseUrl: this.getAttribute('canvaskit-base-url') ?? undefined,
@@ -429,6 +450,7 @@ function autoMountFromScriptTag(): void {
   const appAttr = el.getAttribute('data-app');
   const configAttr = el.getAttribute('data-config');
   const playgroundAttr = el.getAttribute('data-playground');
+  const controlsAttr = el.getAttribute('data-controls');
   const playerUrlAttr = el.getAttribute('data-player-url');
 
   const hasAutoMountTrigger =
@@ -436,6 +458,7 @@ function autoMountFromScriptTag(): void {
     appAttr !== null ||
     configAttr !== null ||
     playgroundAttr !== null ||
+    controlsAttr !== null ||
     playerUrlAttr !== null;
 
   if (!hasAutoMountTrigger) return;
@@ -444,6 +467,8 @@ function autoMountFromScriptTag(): void {
     app: appAttr ?? undefined,
     config: configAttr ?? undefined,
     playground: parseBooleanAttr(playgroundAttr),
+    controls:
+      (controlsAttr?.trim() as GingaControlsMode | undefined) || undefined,
     playerUrl: playerUrlAttr ?? undefined,
     runtimeBase: el.getAttribute('data-runtime-base') ?? undefined,
     canvasKitBaseUrl: el.getAttribute('data-canvaskit-base-url') ?? undefined

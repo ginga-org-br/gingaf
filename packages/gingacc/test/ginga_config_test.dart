@@ -555,5 +555,46 @@ void main() {
       expect(cfgCcwsOff.app, equals(explicitFalseApp.path));
       expect(cfgCcwsOff.ccws, isFalse);
     });
+
+    test('parses, copies, and serializes controls mode accurately', () async {
+      expect(GingaConfig().controls, equals(GingaControlsMode.full));
+      expect(GingaConfig().toJsonMap().containsKey('controls'), isFalse);
+      expect(
+        GingaConfig().toJsonMap(includeDefaults: true)['controls'],
+        equals('full'),
+      );
+
+      expect(parseGingaControlsMode('full'), equals(GingaControlsMode.full));
+      expect(
+        parseGingaControlsMode('playOnly'),
+        equals(GingaControlsMode.playOnly),
+      );
+      expect(
+        parseGingaControlsMode('playonly'),
+        equals(GingaControlsMode.playOnly),
+      );
+      expect(parseGingaControlsMode('none'), equals(GingaControlsMode.none));
+      expect(
+        () => parseGingaControlsMode('minimal'),
+        throwsA(isA<FormatException>()),
+      );
+
+      final parsed = await GingaConfig.fromMap({
+        'playground': true,
+        'controls': 'playOnly',
+        'app': 'examples/main.ncl',
+      });
+      expect(parsed.controls, equals(GingaControlsMode.playOnly));
+      expect(parsed.toJsonMap()['controls'], equals('playOnly'));
+
+      final copied = parsed.copyWith(controls: GingaControlsMode.none);
+      expect(copied.controls, equals(GingaControlsMode.none));
+      expect(copied.toJsonMap()['controls'], equals('none'));
+
+      await expectLater(
+        () => GingaConfig.fromMap({'controls': 'invalid'}),
+        throwsA(isA<FormatException>()),
+      );
+    });
   });
 }

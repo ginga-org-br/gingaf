@@ -98,7 +98,8 @@ class GingaState extends State<Ginga> {
   void Function()? _detachTv30Testbed;
   CcwsTestbedMqttBridge? _testbedMqttBridge;
 
-  bool get _isOverlay => _gingacc.config.overlay || isTv30Testbed();
+  bool get _isOverlay =>
+      !_gingacc.config.playground && _gingacc.config.overlay;
 
   void _ensureMainAvMounted() {
     if (mainAVWidget == null && !_isOverlay) {
@@ -154,6 +155,7 @@ class GingaState extends State<Ginga> {
 
     if (kIsWeb && isOverlay) {
       attachTv30Testbed(
+        enabled: isOverlay,
         onKey: (nclKey) {
           if (_isExiting) return;
           if (nclKey == 'ESCAPE') {
@@ -407,6 +409,7 @@ class GingaState extends State<Ginga> {
     bool fromCatalog = false,
   }) async {
     final enablePlayground = _gingacc.config.playground;
+    final currentControls = _gingacc.config.controls;
     final currentBps = List<int>.from(_gingacc.config.breakpoints);
 
     String? configJson;
@@ -472,6 +475,7 @@ class GingaState extends State<Ginga> {
         _gingacc.config = loadedCfg.copyWith(
           app: appPath ?? loadedCfg.app,
           playground: enablePlayground,
+          controls: currentControls,
           breakpoints:
               currentBps.isNotEmpty ? currentBps : loadedCfg.breakpoints,
         );
@@ -488,6 +492,7 @@ class GingaState extends State<Ginga> {
         app: appPath,
         ccws: true,
         playground: enablePlayground,
+        controls: currentControls,
         breakpoints: currentBps,
       );
     } else if (appPath != null && _gingacc.config.app != appPath) {
@@ -967,6 +972,7 @@ class GingaState extends State<Ginga> {
   Widget _buildTopMenuBar(BuildContext context) {
     final editorState = _playgroundKey.currentState;
     final isPlayground = _gingacc.config.playground;
+    final isPlayOnly = _gingacc.config.controls == GingaControlsMode.playOnly;
     final isCatalogOpen =
         isPlayground ? _isPlaygroundCatalogOpen : _isPlayerCatalogOpen;
     final isDebugging = editorState?.isDebugging == true;
@@ -1006,7 +1012,7 @@ class GingaState extends State<Ginga> {
       child: Row(
         key: const Key('floating_control_menu'),
         children: [
-          Expanded(
+          Flexible(
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
@@ -1041,7 +1047,7 @@ class GingaState extends State<Ginga> {
                       letterSpacing: 0.3,
                     ),
                   ),
-                  if (_showCatalogSelector) ...[
+                  if (_showCatalogSelector && !isPlayOnly) ...[
                     const SizedBox(width: 14),
                     _buildTopBarButton(
                       key: const Key('catalog_select'),
@@ -1051,84 +1057,104 @@ class GingaState extends State<Ginga> {
                       onPressed: _toggleTopBarCatalog,
                     ),
                   ],
-                  const SizedBox(width: 12),
-                  IconButton(
-                    key: const Key('monaco_run_button'),
-                    tooltip: 'Start',
-                    icon: const Icon(Icons.play_arrow, size: 18),
-                    color: const Color(0xFF4CAF50),
-                    disabledColor: const Color(0xFF555555),
-                    onPressed: canRun
-                        ? () {
-                            final st = _playgroundKey.currentState;
-                            if (st != null) {
-                              st.run();
-                            } else {
-                              _runFromPlayground();
-                            }
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                key: const Key('monaco_run_button'),
+                tooltip: 'Start',
+                icon: const Icon(Icons.play_arrow, size: 18),
+                color: const Color(0xFF4CAF50),
+                disabledColor: const Color(0xFF555555),
+                onPressed: canRun
+                    ? () {
+                        final st = _playgroundKey.currentState;
+                        if (st != null) {
+                          st.run();
+                        } else {
+                          _runFromPlayground();
+                        }
+                      }
+                    : null,
+                padding: EdgeInsets.zero,
+                constraints:
+                    const BoxConstraints(minWidth: 26, minHeight: 26),
+                style: IconButton.styleFrom(
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  minimumSize: const Size(26, 26),
+                  padding: EdgeInsets.zero,
+                ),
+              ),
+              if (isPlayground && !isPlayOnly)
+                IconButton(
+                  key: const Key('monaco_debug_start_button'),
+                  tooltip: isHtmlApp
+                      ? 'Debugging not supported for HTML'
+                      : (!hasBreakpoints
+                          ? 'Add a breakpoint to start debugging'
+                          : 'Start Debugging'),
+                  icon: const Icon(Icons.bug_report, size: 16),
+                  color: const Color(0xFF007ACC),
+                  disabledColor: const Color(0xFF555555),
+                  onPressed: canDebug
+                      ? () {
+                          final st = _playgroundKey.currentState;
+                          if (st != null) {
+                            st.startDebugSession();
+                          } else {
+                            _runFromPlayground();
                           }
-                        : null,
+                        }
+                      : null,
+                  padding: EdgeInsets.zero,
+                  constraints:
+                      const BoxConstraints(minWidth: 26, minHeight: 26),
+                  style: IconButton.styleFrom(
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    minimumSize: const Size(26, 26),
                     padding: EdgeInsets.zero,
-                    constraints:
-                        const BoxConstraints(minWidth: 26, minHeight: 26),
-                    style: IconButton.styleFrom(
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      minimumSize: const Size(26, 26),
-                      padding: EdgeInsets.zero,
-                    ),
                   ),
-                  if (isPlayground)
-                    IconButton(
-                      key: const Key('monaco_debug_start_button'),
-                      tooltip: isHtmlApp
-                          ? 'Debugging not supported for HTML'
-                          : (!hasBreakpoints
-                              ? 'Add a breakpoint to start debugging'
-                              : 'Start Debugging'),
-                      icon: const Icon(Icons.bug_report, size: 16),
-                      color: const Color(0xFF007ACC),
-                      disabledColor: const Color(0xFF555555),
-                      onPressed: canDebug
-                          ? () {
-                              final st = _playgroundKey.currentState;
-                              if (st != null) {
-                                st.startDebugSession();
-                              } else {
-                                _runFromPlayground();
-                              }
-                            }
-                          : null,
-                      padding: EdgeInsets.zero,
-                      constraints:
-                          const BoxConstraints(minWidth: 26, minHeight: 26),
-                      style: IconButton.styleFrom(
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        minimumSize: const Size(26, 26),
-                        padding: EdgeInsets.zero,
-                      ),
-                    ),
-                  const SizedBox(width: 4),
-                  IconButton(
-                    key: const Key('floating_menu_toggle_button'),
-                    tooltip: 'More Options',
-                    icon: const Icon(
-                      Icons.more_vert,
-                      size: 18,
-                    ),
-                    color: _isTopSettingsOpen
-                        ? Colors.white
-                        : const Color(0xFFCCCCCC),
-                    onPressed: toggleSettingsMenu,
+                ),
+              if (!isPlayOnly) ...[
+                const SizedBox(width: 4),
+                IconButton(
+                  key: const Key('floating_menu_toggle_button'),
+                  tooltip: 'More Options',
+                  icon: const Icon(
+                    Icons.more_vert,
+                    size: 18,
+                  ),
+                  color: _isTopSettingsOpen
+                      ? Colors.white
+                      : const Color(0xFFCCCCCC),
+                  onPressed: toggleSettingsMenu,
+                  padding: EdgeInsets.zero,
+                  constraints:
+                      const BoxConstraints(minWidth: 26, minHeight: 26),
+                  style: IconButton.styleFrom(
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    minimumSize: const Size(26, 26),
                     padding: EdgeInsets.zero,
-                    constraints:
-                        const BoxConstraints(minWidth: 26, minHeight: 26),
-                    style: IconButton.styleFrom(
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      minimumSize: const Size(26, 26),
-                      padding: EdgeInsets.zero,
-                    ),
                   ),
-                  if (_isTopSettingsOpen) ...[
+                ),
+              ],
+            ],
+          ),
+          if (isPlayOnly
+              ? canStop
+              : (_isTopSettingsOpen || isDebugging || canStop || _isRunning))
+            Flexible(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                  if (!isPlayOnly && _isTopSettingsOpen) ...[
                     const SizedBox(width: 6),
                     _buildTopBarButton(
                       key: const Key('floating_users_button'),
@@ -1313,7 +1339,7 @@ class GingaState extends State<Ginga> {
                       ),
                     ),
                   ],
-                  if (_isRunning) ...[
+                  if (!isPlayOnly && _isRunning) ...[
                     const SizedBox(width: 4),
                     IconButton(
                       key: const Key('floating_pause_button'),
@@ -1393,6 +1419,9 @@ class GingaState extends State<Ginga> {
           )
         : null;
 
+    final isOverlay = _isOverlay;
+    final controlsMode = _gingacc.config.controls;
+
     if (!_isRunning) {
       return Container(
         key: const Key('no_running_app_placeholder'),
@@ -1400,17 +1429,33 @@ class GingaState extends State<Ginga> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            const Center(
+            Center(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
-                    Icons.play_circle_outline,
-                    size: 64,
-                    color: Colors.white54,
-                  ),
-                  SizedBox(height: 16),
-                  Text(
+                  if (controlsMode != GingaControlsMode.none)
+                    IconButton(
+                      key: const Key('placeholder_run_button'),
+                      tooltip: 'Play',
+                      iconSize: 64,
+                      padding: EdgeInsets.zero,
+                      onPressed: () {
+                        final st = _playgroundKey.currentState;
+                        if (st != null) {
+                          st.run();
+                        } else {
+                          _runFromPlayground();
+                        }
+                      },
+                      icon: const Icon(
+                        Icons.play_circle_outline,
+                        size: 64,
+                        color: Colors.white54,
+                      ),
+                    ),
+                  if (controlsMode != GingaControlsMode.none)
+                    const SizedBox(height: 16),
+                  const Text(
                     'No running application',
                     style: TextStyle(
                       color: Colors.white70,
@@ -1418,14 +1463,18 @@ class GingaState extends State<Ginga> {
                       fontWeight: FontWeight.w500,
                     ),
                   ),
-                  SizedBox(height: 8),
-                  Text(
-                    'Click Run or Start Debugging to begin',
-                    style: TextStyle(
-                      color: Colors.white38,
-                      fontSize: 13,
+                  if (controlsMode != GingaControlsMode.none) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      controlsMode == GingaControlsMode.playOnly
+                          ? 'Click Play to run'
+                          : 'Click Run or Start Debugging to begin',
+                      style: const TextStyle(
+                        color: Colors.white38,
+                        fontSize: 13,
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),
@@ -1435,7 +1484,6 @@ class GingaState extends State<Ginga> {
       );
     }
 
-    final isOverlay = _isOverlay;
     final planeBounds = _gingacc.config.bounds;
     final planeWidth = planeBounds.width > 0 ? planeBounds.width : 1280.0;
     final planeHeight = planeBounds.height > 0 ? planeBounds.height : 720.0;
@@ -1579,6 +1627,8 @@ class GingaState extends State<Ginga> {
   @override
   Widget build(BuildContext context) {
     final isOverlay = _isOverlay;
+    final controlsMode = _gingacc.config.controls;
+    final showTopBar = !isOverlay && controlsMode != GingaControlsMode.none;
     return MaterialApp(
       title: 'gingaf',
       themeMode: ThemeMode.light,
@@ -1609,7 +1659,7 @@ class GingaState extends State<Ginga> {
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (!isOverlay) _buildTopMenuBar(context),
+                    if (showTopBar) _buildTopMenuBar(context),
                     Expanded(
                       child: Builder(
                         builder: (context) {
@@ -1636,6 +1686,8 @@ class GingaState extends State<Ginga> {
                                                   key: _playgroundKey,
                                                   showTopBar: false,
                                                   embedCatalog: false,
+                                                  enableDebugging: controlsMode ==
+                                                      GingaControlsMode.full,
                                                   content:
                                                       _mainAppContent ?? '',
                                                   filePath: _gingacc.config.app,
