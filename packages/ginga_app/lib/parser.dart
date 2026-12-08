@@ -254,6 +254,12 @@ class NclParser {
       case 'bindParam':
         element = BindParam(rawAttributes: attrs);
         break;
+      case 'linkParam':
+        element = LinkParam(rawAttributes: attrs);
+        break;
+      case 'connectorParam':
+        element = ConnectorParam(rawAttributes: attrs);
+        break;
       case 'property':
         element = Property(rawAttributes: attrs);
         break;
@@ -278,6 +284,9 @@ class NclParser {
         break;
       case 'compoundCondition':
         element = CompoundCondition(rawAttributes: attrs);
+        break;
+      case 'compoundStatement':
+        element = CompoundStatement(rawAttributes: attrs);
         break;
       case 'assessmentStatement':
         element = AssessmentStatement(rawAttributes: attrs);

@@ -258,5 +258,68 @@ void main() {
       final (_, body) = p.parseString(xml);
       expect(body.children.length, equals(1));
     });
+
+    test('parses linkParam, connectorParam, and compoundStatement elements', () {
+      const xml = '''
+<ncl id="connector_params_doc">
+  <head>
+    <connectorBase>
+      <causalConnector id="onBeginCheckAndSet">
+        <connectorParam name="expected"/>
+        <connectorParam name="wait" type="time"/>
+        <compoundCondition operator="and">
+          <simpleCondition role="onBegin"/>
+          <compoundStatement operator="or" isNegated="true">
+            <assessmentStatement comparator="eq">
+              <attributeAssessment role="check" attributeType="nodeProperty" eventType="attribution"/>
+              <valueAssessment value="\$expected"/>
+            </assessmentStatement>
+          </compoundStatement>
+        </compoundCondition>
+        <simpleAction role="start" delay="\$wait"/>
+      </causalConnector>
+    </connectorBase>
+  </head>
+  <body>
+    <port id="p1" component="m1"/>
+    <media id="m1" src="video.mp4">
+      <property name="flag" value="off"/>
+    </media>
+    <media id="m2" src="image.png"/>
+    <link id="l1" xconnector="onBeginCheckAndSet">
+      <linkParam name="expected" value="on"/>
+      <linkParam name="wait" value="1500ms"/>
+      <bind role="onBegin" component="m1"/>
+      <bind role="check" component="m1" interface="flag"/>
+      <bind role="start" component="m2"/>
+    </link>
+  </body>
+</ncl>
+''';
+      final (head, body) = parser.parseString(xml);
+      final connBase =
+          head.firstWhere((e) => e.xmlTagName == 'connectorBase');
+      final connector = connBase.children.whereType<Connector>().first;
+
+      final connParams = connector.children.whereType<ConnectorParam>().toList();
+      expect(connParams.length, equals(2));
+      expect(connParams[0].name, equals('expected'));
+      expect(connParams[1].name, equals('wait'));
+      expect(connParams[1].type, equals('time'));
+
+      final compCond = connector.children.whereType<CompoundCondition>().first;
+      expect(compCond.conditions.length, equals(2));
+      final compStmt = compCond.children.whereType<CompoundStatement>().first;
+      expect(compStmt.operator, equals('or'));
+      expect(compStmt.isNegated, isTrue);
+      expect(compStmt.statements.length, equals(1));
+
+      final link = body.children.whereType<Link>().first;
+      expect(link.linkParams.length, equals(2));
+      expect(link.linkParams[0].name, equals('expected'));
+      expect(link.linkParams[0].value, equals('on'));
+      expect(link.linkParams[1].name, equals('wait'));
+      expect(link.linkParams[1].value, equals('1500ms'));
+    });
   });
 }

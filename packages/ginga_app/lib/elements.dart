@@ -49,6 +49,18 @@ class BindParam extends Element {
   BindParam({super.rawAttributes});
 }
 
+class LinkParam extends Element {
+  String? get name => rawAttributes['name'];
+  String? get value => rawAttributes['value'];
+  LinkParam({super.rawAttributes});
+}
+
+class ConnectorParam extends Element {
+  String? get name => rawAttributes['name'];
+  String? get type => rawAttributes['type'];
+  ConnectorParam({super.rawAttributes});
+}
+
 class Property extends Element {
   String? get name => rawAttributes['name'];
   String? get value => rawAttributes['value'];
@@ -64,6 +76,7 @@ class Area extends Element {
 class Link extends Element {
   String? get xconnector => rawAttributes['xconnector'];
   List<Bind> get binds => children.whereType<Bind>().toList();
+  List<LinkParam> get linkParams => children.whereType<LinkParam>().toList();
   Link({super.rawAttributes});
 }
 
@@ -169,6 +182,15 @@ class SimpleCondition extends Element {
   SimpleCondition({super.rawAttributes});
 }
 
+class CompoundStatement extends Element {
+  String? get operator => rawAttributes['operator'];
+  bool get isNegated => rawAttributes['isNegated']?.toLowerCase() == 'true';
+  List<Element> get statements => children
+      .where((c) => c is AssessmentStatement || c is CompoundStatement)
+      .toList();
+  CompoundStatement({super.rawAttributes});
+}
+
 class CompoundCondition extends Element {
   String? get operator => rawAttributes['operator'];
   List<Element> get conditions => children
@@ -176,7 +198,8 @@ class CompoundCondition extends Element {
         (c) =>
             c is SimpleCondition ||
             c is CompoundCondition ||
-            c is AssessmentStatement,
+            c is AssessmentStatement ||
+            c is CompoundStatement,
       )
       .toList();
   CompoundCondition({super.rawAttributes});
