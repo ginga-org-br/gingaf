@@ -4,6 +4,26 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-08
+
+### Added
+
+- Publish unified `@ginga-org-br/gingaf` npm and jsDelivr package (`dist/gingaf.min.js`, `<gingaf-player>`, and Express middleware).
+- Add TV 3.0 multi-device support (SSDP discovery, WebSocket remote devices, companion player, and multidevice examples).
+- Add NCL 3.0 connector parameters (`<linkParam>`, `<connectorParam>`), `<compoundStatement>`
+- Add Lua 5.1 modules, remote `require`, `focusIndex` keymaster handling, and `canvas:attrScale` (e.g., GingaHero)
+- Add searchable full-screen Playground catalog and minimal `ginga.org.br` NCL element examples.
+
+### Changed
+
+- Rename `packages/ncldoc` and `packages/nclui` to `packages/ginga_app` and `packages/ginga_appui`.
+- Unify CLI, Android, and Web launch options around JSON5 single-parameter configs (`?app=` or `?config=`).
+- Serve `make run-playground-web` through a local simulated jsDelivr CDN (`scripts/serve-playground.mjs`).
+
+### Removed
+
+- Remove legacy `node/` (`ginga-node`) package and root `serve.js`.
+
 ## [0.4.0] - 2026-11-18
 
 ### Added
