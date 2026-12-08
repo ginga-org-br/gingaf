@@ -2,13 +2,18 @@
 <head>
   <regionBase>
     <region id="videoPlane" left="0%" top="0%" width="72%" height="80%" zIndex="1" />
-    <region id="telemetryRail" right="0%" top="0%" width="28%" height="100%" rows="5" scroll="vertical" zIndex="2" />
-    <region id="cameraBar" left="0%" bottom="0%" width="72%" height="20%" columns="4" scroll="horizontal" zIndex="2" />
+    <region id="telemetryRail" right="0%" top="0%" width="28%" height="100%" rows="5" scroll="vertical" bufferSlots="2" zIndex="2" />
+    <region id="cameraBar" left="0%" bottom="0%" width="72%" height="20%" columns="4" scroll="horizontal" bufferSlots="2" zIndex="2" />
   </regionBase>
+  <transitionBase>
+    <transition id="tReuseFade" type="fade" subtype="crossfade" dur="0.2s" />
+    <transition id="tSlideH" type="pushWipe" subtype="fromRight" dur="0.15s" />
+    <transition id="tSlideV" type="pushWipe" subtype="fromBottom" dur="0.15s" />
+  </transitionBase>
   <descriptorBase>
-    <descriptor id="vidDesc" region="videoPlane" />
-    <descriptor id="statDesc" region="telemetryRail" />
-    <descriptor id="camDesc" region="cameraBar" focusBorderColor="white" focusBorderWidth="2" />
+    <descriptor id="vidDesc" region="videoPlane" transIn="tReuseFade" transOut="tReuseFade" />
+    <descriptor id="statDesc" region="telemetryRail" transIn="tSlideV" transOut="tSlideV" />
+    <descriptor id="camDesc" region="cameraBar" focusBorderColor="white" focusBorderWidth="2" transIn="tSlideH" transOut="tSlideH" />
   </descriptorBase>
   <connectorBase>
     <causalConnector id="onSelectionStart">
@@ -26,7 +31,7 @@
     <port id="pVid" component="mainMatch" />
     <port id="pStat" component="statItem" />
     <port id="pCam" component="camThumbnail" />
-    <media id="mainMatch" src="{cameras[column].video}" descriptor="vidDesc" type="video/mp4" />
+    <media id="mainMatch" src="{cameras[focusColumn].video}" descriptor="vidDesc" type="video/mp4" />
     <media id="statItem" src="data:text/plain,{stats[row].value}" descriptor="statDesc" type="text/plain" />
     <media id="camThumbnail" src="{cameras[column].preview}" descriptor="camDesc" type="image/png" />
     <link id="lnSelect" xconnector="onSelectionStart">
