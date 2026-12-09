@@ -1,0 +1,212 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to release (e.g. v0.5.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - name: Verify version matches tag
+        id: meta
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          VERSION="${TAG#v}"
+          PUB_VER="$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1 | tr -d '\r')"
+          PKG_VER="$(node -p "require('./package.json').version")"
+          if [ "$VERSION" != "$PUB_VER" ] || [ "$VERSION" != "$PKG_VER" ]; then
+            echo "Version mismatch: tag=$VERSION pubspec=$PUB_VER package.json=$PKG_VER" >&2
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: "stable"
+      - name: Analyze and test
+        run: |
+          flutter pub get
+          flutter analyze --no-pub
+          make test
+
+  build-linux:
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.tag }}
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: "stable"
+      - name: Build Linux .deb package
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          flutter config --enable-linux-desktop
+          flutter precache --linux
+          flutter pub get
+          FLUTTER_DIR="$(dirname "$(dirname "$(which flutter)")")"
+          PUB_CACHE_DIR="${PUB_CACHE:-$HOME/.pub-cache}"
+          FLUTTER_DIR="$FLUTTER_DIR" PUB_CACHE_DIR="$PUB_CACHE_DIR" bash linux/release-linux-deb.sh "$VERSION"
+      - name: Upload Linux artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-deb
+          path: gingaf-v${{ needs.verify.outputs.version }}-linux-amd64.deb
+
+  build-windows:
+    needs: verify
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.tag }}
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: "stable"
+      - name: Build Windows x64 zip
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          flutter config --enable-windows-desktop
+          flutter pub get
+          flutter build windows --no-pub --release
+          Compress-Archive -Path "build/windows/x64/runner/Release/*" -DestinationPath "gingaf-v$env:VERSION-windows-x64.zip" -Force
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-zip
+          path: gingaf-v${{ needs.verify.outputs.version }}-windows-x64.zip
+
+  publish-npm:
+    needs: [verify, build-linux, build-windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.tag }}
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: "stable"
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Ensure npm supports OIDC Trusted Publishing
+        run: |
+          npm install -g npm@latest
+          npm --version
+      - name: Build and test npm/jsDelivr package
+        run: |
+          npm ci --no-audit --no-fund
+          flutter pub get
+          flutter build web --no-pub --release
+          npm run build
+          npm test
+      - name: Publish to npm
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          if npm view "@ginga-org-br/gingaf@${VERSION}" version >/dev/null 2>&1; then
+            echo "@ginga-org-br/gingaf@${VERSION} already exists on npm; skipping publish."
+          else
+            npm publish --access public --provenance
+          fi
+      - name: Verify jsDelivr CDN
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          URL="https://cdn.jsdelivr.net/npm/@ginga-org-br/gingaf@${VERSION}/dist/gingaf.min.js"
+          STATUS="000"
+          for i in $(seq 1 18); do
+            STATUS="$(curl -sS -o /dev/null -w '%{http_code}' "$URL")"
+            if [ "$STATUS" = "200" ]; then
+              echo "jsDelivr ready: $URL"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Timed out waiting for $URL (last HTTP $STATUS)" >&2
+          exit 1
+
+  github-release:
+    needs: [verify, build-linux, build-windows, publish-npm]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.tag }}
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Extract changelog notes
+        id: notes
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          python3 - << 'PY'
+          import os, re
+          from pathlib import Path
+          version = os.environ["VERSION"]
+          text = Path("CHANGELOG.md").read_text(encoding="utf-8") if Path("CHANGELOG.md").is_file() else ""
+          pattern = re.compile(rf"^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## \[|\Z)", re.M | re.S)
+          m = pattern.search(text)
+          if m and m.group(1).strip():
+              Path("release-notes.md").write_text(m.group(1).strip() + "\n", encoding="utf-8")
+              print("has_notes=true")
+          else:
+              print("has_notes=false")
+          PY
+          if [ -s release-notes.md ]; then
+            echo "has_notes=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_notes=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.verify.outputs.tag }}
+          HAS_NOTES: ${{ steps.notes.outputs.has_notes }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" artifacts/* --clobber
+          elif [ "$HAS_NOTES" = "true" ]; then
+            gh release create "$TAG" artifacts/* --title "$TAG" --notes-file release-notes.md
+          else
+            gh release create "$TAG" artifacts/* --title "$TAG" --generate-notes
+          fi
