@@ -22,7 +22,7 @@ jobs:
       version: ${{ steps.meta.outputs.version }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag || github.ref }}
       - name: Verify version matches tag
@@ -53,7 +53,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ needs.verify.outputs.tag }}
       - name: Setup Flutter
@@ -71,7 +71,7 @@ jobs:
           PUB_CACHE_DIR="${PUB_CACHE:-$HOME/.pub-cache}"
           FLUTTER_DIR="$FLUTTER_DIR" PUB_CACHE_DIR="$PUB_CACHE_DIR" bash linux/release-linux-deb.sh "$VERSION"
       - name: Upload Linux artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: linux-deb
           path: gingaf-v${{ needs.verify.outputs.version }}-linux-amd64.deb
@@ -81,7 +81,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ needs.verify.outputs.tag }}
       - name: Setup Flutter
@@ -100,7 +100,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Compress-Archive -Path "build/windows/x64/runner/Release/*" -DestinationPath "gingaf-v$env:VERSION-windows-x64.zip" -Force
       - name: Upload Windows artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: windows-zip
           path: gingaf-v${{ needs.verify.outputs.version }}-windows-x64.zip
@@ -110,7 +110,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ needs.verify.outputs.tag }}
       - name: Setup Flutter
@@ -118,7 +118,7 @@ jobs:
         with:
           channel: "stable"
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
       - name: Build, test, and pack npm/jsDelivr package
@@ -131,7 +131,7 @@ jobs:
           rm -f *.tgz
           npm pack
       - name: Upload npm tarball artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: npm-tgz
           path: ginga-org-br-gingaf-*.tgz
@@ -144,12 +144,12 @@ jobs:
       id-token: write
     steps:
       - name: Download npm tarball
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: npm-tgz
           path: npm-dist
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
       - name: Ensure npm supports OIDC Trusted Publishing
@@ -163,7 +163,7 @@ jobs:
           if npm view "@ginga-org-br/gingaf@${VERSION}" version >/dev/null 2>&1; then
             echo "@ginga-org-br/gingaf@${VERSION} already exists on npm; skipping publish."
           else
-            npm publish npm-dist/*.tgz --access public --provenance
+            npm publish ./npm-dist/*.tgz --access public --provenance
           fi
       - name: Verify jsDelivr CDN
         env:
@@ -189,16 +189,16 @@ jobs:
       contents: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ needs.verify.outputs.tag }}
       - name: Download Linux artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: linux-deb
           path: artifacts
       - name: Download Windows artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: windows-zip
           path: artifacts
