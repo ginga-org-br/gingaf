@@ -101,121 +101,16 @@ The repository is organized as a monorepo: the root directory contains the Flutt
 
 ## Usage
 
-`gingaf` accepts a single launch target across Desktop CLI, Web GET (`?app=...`), Mobile Intent/deep-links, and `--dart-define`: either an **`app`** value — which accepts a local/catalog file path or a full HTTP/HTTPS URL (for example, `?app=https://raw.githubusercontent.com/ginga-org-br/gingaf/refs/heads/main/examples/video.ncl`) and automatically loads a sibling `ginga_config.json` if present — or a self-contained JSON5 **`config`** (inline `{...}`, `.json`/`.json5` file, URL, or `data:` URI). When passing `config`, specify `app` (path or URL) inside the JSON5 object.
+`gingaf` accepts a single launch target across Desktop CLI, Web GET (`?app=...`), Mobile Intent/deep-links, and `--dart-define`: either an **`app`** value (a local/catalog file path or full HTTP/HTTPS URL, automatically loading a sibling `ginga_config.json` if present) or a self-contained JSON5 **`config`** (inline `{...}`, `.json`/`.json5` file, URL, or `data:` URI). When passing `config`, specify `app` (path or URL) inside the JSON5 object.
 
-### `mode` Config
-
-<table>
-  <thead>
-    <tr>
-      <th>Value</th>
-      <th>Platform</th>
-      <th>Description</th>
-      <th>SSDP Role</th>
-      <th>Entry Point</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td rowspan="2"><code>appWithCcws</code> <em>(default)</em></td>
-      <td>Native</td>
-      <td>Embedded server (<code>127.0.0.1:44642</code>)</td>
-      <td><strong>SSDP ANNOUNCE</strong> (UDP <code>1900</code>)</td>
-      <td><code>gingaf examples/video.ncl</code>, <code>gingaf &lt;ncl_url&gt;</code>, or <code>gingaf '{mode:"appWithCcws",app:"examples/video.ncl"}'</code></td>
-    </tr>
-    <tr>
-      <td>Web</td>
-      <td>Embedded server (in-page <code>postMessage</code>)</td>
-      <td>None</td>
-      <td><code>index.html?app=video.ncl</code> or <code>index.html?app=&lt;ncl_url&gt;</code></td>
-    </tr>
-    <tr>
-      <td><code>ccwsOnly</code></td>
-      <td>Native</td>
-      <td>Headless server (<code>0.0.0.0:44642</code>, optional <code>testbedMqtt</code>)</td>
-      <td><strong>SSDP ANNOUNCE</strong> (UDP <code>1900</code>)</td>
-      <td><code>gingaf '{mode:"ccwsOnly",port:44642,ssdpPort:1900,testbedMqtt:true}'</code></td>
-    </tr>
-    <tr>
-      <td rowspan="2"><code>appOnly</code></td>
-      <td>Native</td>
-      <td rowspan="2">App client (state &amp; control via <code>ccwsUrl</code>)</td>
-      <td><strong>SSDP M-SEARCH</strong> (if <code>ccwsUrl</code> omitted)</td>
-      <td><code>gingaf '{mode:"appOnly",app:"&lt;ncl_url&gt;",ccwsUrl:"http://localhost:44642"}'</code></td>
-    </tr>
-    <tr>
-      <td>Web</td>
-      <td><strong>SSDP M-SEARCH</strong> via <code>discoveryUrl</code> (if <code>ccwsUrl</code> omitted)</td>
-      <td><code>index.html?config={mode:'appOnly',app:'&lt;ncl_url&gt;',ccwsUrl:'http://localhost:44642'}</code></td>
-    </tr>
-    <tr>
-      <td rowspan="2"><code>remoteDevice</code></td>
-      <td>Native</td>
-      <td rowspan="2">Companion client (<code>/tv3/remote-device</code> + WS) offering rendering for MIME types <code>application/x-ginga-ncl</code>, <code>text/html</code>, and <code>application/x-ncl360</code>.</td>
-      <td><strong>SSDP M-SEARCH</strong> (if <code>ccwsUrl</code> omitted)</td>
-      <td><code>gingaf '{mode:"remoteDevice",remoteDevice:"ncl-360-vr"}'</code></td>
-    </tr>
-    <tr>
-      <td>Web</td>
-      <td><strong>SSDP M-SEARCH</strong> via <code>discoveryUrl</code> (if <code>ccwsUrl</code> omitted)</td>
-      <td><code>index.html?config={mode:'remoteDevice',remoteDevice:'ncl-360-vr',discoveryUrl:'http://localhost:44643'}</code></td>
-    </tr>
-    <tr>
-      <td><code>discoveryOnly</code></td>
-      <td>Native</td>
-      <td>Discovery service (reads <code>/manifest</code>)</td>
-      <td><strong>SSDP M-SEARCH</strong> (UDP <code>1900</code>)</td>
-      <td><code>gingaf '{mode:"discoveryOnly",port:44643,ssdpPort:1900}'</code></td>
-    </tr>
-  </tbody>
-</table>
-
-### Config Options for `appWithCcws` and `appOnly` Modes
-
-<table>
-  <thead>
-    <tr>
-      <th>Value</th>
-      <th>Platform</th>
-      <th>Description</th>
-      <th>Entry Point</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <th colspan="4" align="left"><code>playground</code></th>
-    </tr>
-    <tr>
-      <td rowspan="2"><code>true/false</code></td>
-      <td>Native</td>
-      <td rowspan="2">Opens the built-in IDE, example catalog, and live preview alongside the player.</td>
-      <td><code>gingaf '{playground:true,app:"examples/video.ncl"}'</code></td>
-    </tr>
-    <tr>
-      <td>Web</td>
-      <td><code>/playground/</code>, <code>/playground/?app=&lt;path_or_url&gt;</code>, or <code>index.html?config={playground:true}</code></td>
-    </tr>
-    <tr>
-      <th colspan="4" align="left"><code>remoteDevicesEmbedded</code></th>
-    </tr>
-    <tr>
-      <td rowspan="2"><code>ncl-*</code>, <code>html-*</code></td>
-      <td>Native</td>
-      <td rowspan="2">Launches embedded in-page companion views directly inside the player (no CCWS is used): <code>ncl-*</code> opens an <code>NclApp</code> and <code>html-*</code> opens an <code>HtmlApp</code> delivered from the main app.</td>
-      <td><code>gingaf '{app:"&lt;ncl_url&gt;",remoteDevicesEmbedded:["ncl-360-vr","html-accessibility"]}'</code></td>
-    </tr>
-    <tr>
-      <td>Web</td>
-      <td><code>index.html?config={app:'&lt;ncl_url&gt;',remoteDevicesEmbedded:['ncl-360-vr','html-accessibility']}</code></td>
-    </tr>
-    <tr>
-      <th colspan="4" align="left"><code>overlay</code></th>
-    </tr>
-    <tr>
-      <td><code>true/false</code></td>
-      <td>Web</td>
-      <td>Renders the player with a transparent background for broadcast/AoP compositing.</td>
-      <td><code>index.html?config={app:'&lt;ncl_url&gt;',overlay:true}</code></td>
-    </tr>
-  </tbody>
-</table>
+| Param | Description | Entry Point |
+| :--- | :--- | :--- |
+| `mode`<br>`appWithCcws` *(default)* | Embedded CCWS server (`127.0.0.1:44642` on Native; in-page `postMessage` on Web). **SSDP:** `ANNOUNCE` (UDP `1900`) on Native; none on Web. | **Native:** `gingaf examples/video.ncl`, `gingaf <url>`, or `gingaf '{mode: "appWithCcws", app: "examples/video.ncl"}'`<br>**Web:** `?app=video.ncl` or `?app=<url>` |
+| `mode`<br>`ccwsOnly` | Headless CCWS server (`0.0.0.0:44642`, optional `testbedMqtt`). **SSDP:** `ANNOUNCE` (UDP `1900`). | **Native:** `gingaf '{mode: "ccwsOnly", port: 44642, ssdpPort: 1900, testbedMqtt: true}'` |
+| `mode`<br>`appOnly` | App client (state & control via `ccwsUrl`). **SSDP:** `M-SEARCH` on Native (or via `discoveryUrl` on Web) when `ccwsUrl` is omitted. | **Native:** `gingaf '{mode: "appOnly", app: "<url>", ccwsUrl: "http://localhost:44642"}'`<br>**Web:** `?config={mode: 'appOnly', app: '<url>', ccwsUrl: 'http://localhost:44642'}` |
+| `mode`<br>`remoteDevice` | Companion client (`/tv3/remote-device` + WS) for `application/x-ginga-ncl`, `text/html`, and `application/x-ncl360`. **SSDP:** `M-SEARCH` on Native (or via `discoveryUrl` on Web) when `ccwsUrl` is omitted. | **Native:** `gingaf '{mode: "remoteDevice", remoteDevice: "ncl-360-vr"}'`<br>**Web:** `?config={mode: 'remoteDevice', remoteDevice: 'ncl-360-vr', discoveryUrl: 'http://localhost:44643'}` |
+| `mode`<br>`discoveryOnly` | Discovery service (reads `/manifest`). **SSDP:** `M-SEARCH` (UDP `1900`). | **Native:** `gingaf '{mode: "discoveryOnly", port: 44643, ssdpPort: 1900}'` |
+| `playground`<br>`true` / `false` | Opens the built-in IDE, example catalog, and live preview alongside the player (`appWithCcws` / `appOnly`). | **Native:** `gingaf '{playground: true, app: "examples/video.ncl"}'`<br>**Web:** `/playground/`, `/playground/?app=<url>`, or `?config={playground: true}` |
+| `controls`<br>`full` / `playOnly` / `none` | Controls top bar actions (`full` default, `playOnly` for Play/Stop only beside title, `none` to hide top bar). | **Native:** `gingaf '{playground: true, controls: "playOnly", app: "<url>"}'`<br>**Web:** `/playground/?config={controls: 'playOnly', app: '<url>'}` |
+| `remoteDevicesEmbedded`<br>`ncl-*`, `html-*` | Embedded in-page companion views without CCWS (`ncl-*` opens `NclApp`, `html-*` opens `HtmlApp`). | **Native:** `gingaf '{app: "<url>", remoteDevicesEmbedded: ["ncl-360-vr", "html-accessibility"]}'`<br>**Web:** `?config={app: '<url>', remoteDevicesEmbedded: ['ncl-360-vr', 'html-accessibility']}` |
+| `overlay`<br>`true` / `false` | Transparent background for broadcast/AoP compositing (`appWithCcws` / `appOnly`). | **Web:** `?config={app: '<url>', overlay: true}` |
