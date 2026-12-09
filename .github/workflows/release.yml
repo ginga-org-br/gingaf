@@ -105,12 +105,9 @@ jobs:
           name: windows-zip
           path: gingaf-v${{ needs.verify.outputs.version }}-windows-x64.zip
 
-  publish-npm:
-    needs: [verify, build-linux, build-windows]
+  build-npm:
+    needs: verify
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -124,17 +121,41 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Ensure npm supports OIDC Trusted Publishing
-        run: |
-          npm install -g npm@latest
-          npm --version
-      - name: Build and test npm/jsDelivr package
+      - name: Build, test, and pack npm/jsDelivr package
         run: |
           npm ci --no-audit --no-fund
           flutter pub get
           flutter build web --no-pub --release
           npm run build
           npm test
+          rm -f *.tgz
+          npm pack
+      - name: Upload npm tarball artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-tgz
+          path: ginga-org-br-gingaf-*.tgz
+
+  publish-npm:
+    needs: [verify, build-linux, build-windows, build-npm]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Download npm tarball
+        uses: actions/download-artifact@v4
+        with:
+          name: npm-tgz
+          path: npm-dist
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Ensure npm supports OIDC Trusted Publishing
+        run: |
+          npm install -g npm@latest
+          npm --version
       - name: Publish to npm
         env:
           VERSION: ${{ needs.verify.outputs.version }}
@@ -142,7 +163,7 @@ jobs:
           if npm view "@ginga-org-br/gingaf@${VERSION}" version >/dev/null 2>&1; then
             echo "@ginga-org-br/gingaf@${VERSION} already exists on npm; skipping publish."
           else
-            npm publish --access public --provenance
+            npm publish npm-dist/*.tgz --access public --provenance
           fi
       - name: Verify jsDelivr CDN
         env:
@@ -162,7 +183,7 @@ jobs:
           exit 1
 
   github-release:
-    needs: [verify, build-linux, build-windows, publish-npm]
+    needs: [verify, build-linux, build-windows, build-npm]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -171,11 +192,16 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ needs.verify.outputs.tag }}
-      - name: Download release artifacts
+      - name: Download Linux artifact
         uses: actions/download-artifact@v4
         with:
+          name: linux-deb
           path: artifacts
-          merge-multiple: true
+      - name: Download Windows artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-zip
+          path: artifacts
       - name: Extract changelog notes
         id: notes
         env:

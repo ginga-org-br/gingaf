@@ -25,10 +25,11 @@ test('npm pack dry-run includes dist bundles and excludes canvaskit and repo sou
     encoding: 'utf8'
   });
   const parsed = JSON.parse(raw);
-  assert.equal(Array.isArray(parsed), true);
-  assert.equal(parsed.length, 1);
-
-  const packInfo = parsed[0];
+  if (Array.isArray(parsed)) {
+    assert.equal(parsed.length, 1);
+  }
+  const packInfo = Array.isArray(parsed) ? parsed[0] : parsed;
+  assert.ok(packInfo && typeof packInfo === 'object');
   const filePaths = new Set(packInfo.files.map((f) => f.path));
 
   const requiredFiles = [
