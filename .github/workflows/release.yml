@@ -177,10 +177,9 @@ jobs:
               echo "jsDelivr ready: $URL"
               exit 0
             fi
-            sleep 5
+            sleep 10
           done
-          echo "Timed out waiting for $URL (last HTTP $STATUS)" >&2
-          exit 1
+          echo "::warning::jsDelivr not ready yet for $URL (last HTTP $STATUS); npm may still be processing the package asynchronously."
 
   github-release:
     needs: [verify, build-linux, build-windows, build-npm]
@@ -233,8 +232,13 @@ jobs:
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" artifacts/* --clobber
+            if [ "$HAS_NOTES" = "true" ]; then
+              gh release edit "$TAG" --tag "$TAG" --title "$TAG" --notes-file release-notes.md --draft=false --latest
+            else
+              gh release edit "$TAG" --tag "$TAG" --title "$TAG" --draft=false --latest
+            fi
           elif [ "$HAS_NOTES" = "true" ]; then
-            gh release create "$TAG" artifacts/* --title "$TAG" --notes-file release-notes.md
+            gh release create "$TAG" artifacts/* --title "$TAG" --notes-file release-notes.md --latest
           else
-            gh release create "$TAG" artifacts/* --title "$TAG" --generate-notes
+            gh release create "$TAG" artifacts/* --title "$TAG" --generate-notes --latest
           fi
