@@ -522,20 +522,36 @@ class PlaygroundEditorState extends State<PlaygroundEditor> {
     } catch (_) {}
   }
 
+  CatalogExample? _findCatalogExample(String target) {
+    final trimmed = target.trim();
+    if (trimmed.isEmpty) return null;
+    for (final e in _catalogExamples) {
+      if (e.mainFile == trimmed ||
+          e.key == trimmed ||
+          'examples/${e.mainFile}' == trimmed ||
+          resolveCatalogExampleUrl(e.mainFile) == trimmed) {
+        return e;
+      }
+    }
+    final cleanTarget = trimmed.split('?').first;
+    for (final e in _catalogExamples) {
+      final cleanMain = e.mainFile.split('?').first;
+      final cleanResolved =
+          resolveCatalogExampleUrl(e.mainFile).split('?').first;
+      if (cleanMain == cleanTarget ||
+          'examples/$cleanMain' == cleanTarget ||
+          cleanResolved == cleanTarget) {
+        return e;
+      }
+    }
+    return null;
+  }
+
   void _matchSelectedExample() {
     if (_catalogExamples.isEmpty) return;
     if (_selectedExample != null) {
-      final exists = _catalogExamples.any((e) =>
-          e.mainFile == _selectedExample ||
-          'examples/${e.mainFile}' == _selectedExample ||
-          resolveCatalogExampleUrl(e.mainFile) == _selectedExample ||
-          e.key == _selectedExample);
-      if (exists) {
-        final found = _catalogExamples.firstWhere((e) =>
-            e.mainFile == _selectedExample ||
-            'examples/${e.mainFile}' == _selectedExample ||
-            resolveCatalogExampleUrl(e.mainFile) == _selectedExample ||
-            e.key == _selectedExample);
+      final found = _findCatalogExample(_selectedExample!);
+      if (found != null) {
         _selectedExample = found.mainFile;
         _editableFiles =
             _computeEditableFiles(found.mainFile, found.otherEditableFiles);
@@ -550,16 +566,7 @@ class PlaygroundEditorState extends State<PlaygroundEditor> {
   }
 
   Future<void> selectCatalogExample(String mainFile) async {
-    CatalogExample? example;
-    for (final e in _catalogExamples) {
-      if (e.mainFile == mainFile ||
-          e.key == mainFile ||
-          'examples/${e.mainFile}' == mainFile ||
-          resolveCatalogExampleUrl(e.mainFile) == mainFile) {
-        example = e;
-        break;
-      }
-    }
+    final example = _findCatalogExample(mainFile);
 
     final otherFiles = example?.otherEditableFiles ?? const <String>[];
     final files = _computeEditableFiles(mainFile, otherFiles);
