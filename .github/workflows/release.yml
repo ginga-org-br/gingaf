@@ -93,9 +93,11 @@ jobs:
         env:
           VERSION: ${{ needs.verify.outputs.version }}
         run: |
+          $ErrorActionPreference = 'Stop'
           flutter config --enable-windows-desktop
           flutter pub get
           flutter build windows --no-pub --release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Compress-Archive -Path "build/windows/x64/runner/Release/*" -DestinationPath "gingaf-v$env:VERSION-windows-x64.zip" -Force
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
