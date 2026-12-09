@@ -9,7 +9,7 @@ Load `dist/gingaf.min.js` with `data-container` and `data-app` (or pass `?app=..
 ```html
 <div id="ginga-container"></div>
 <script
-  src="https://cdn.jsdelivr.net/npm/@ginga-org-br/gingaf@0.4.1/dist/gingaf.min.js"
+  src="https://cdn.jsdelivr.net/npm/@ginga-org-br/gingaf@0.5.0/dist/gingaf.min.js"
   data-container="#ginga-container"
   data-app="https://raw.githubusercontent.com/ginga-org-br/gingaf/refs/heads/main/examples/video.ncl"
 ></script>
@@ -22,7 +22,7 @@ Load `dist/gingaf.min.js` with `data-playground="true"` (or serve the page under
 ```html
 <div id="ginga-container"></div>
 <script
-  src="https://cdn.jsdelivr.net/npm/@ginga-org-br/gingaf@0.4.1/dist/gingaf.min.js"
+  src="https://cdn.jsdelivr.net/npm/@ginga-org-br/gingaf@0.5.0/dist/gingaf.min.js"
   data-container="#ginga-container"
   data-playground="true"
 ></script>
@@ -36,5 +36,5 @@ Load `dist/gingaf.min.js` with `data-playground="true"` (or serve the page under
   width="100%"
   height="100vh"
 ></gingaf-player>
-<script src="https://cdn.jsdelivr.net/npm/@ginga-org-br/gingaf@0.4.1/dist/gingaf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@ginga-org-br/gingaf@0.5.0/dist/gingaf.min.js"></script>
 ```

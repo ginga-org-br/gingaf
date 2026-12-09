@@ -22,9 +22,9 @@ test('browser bundles and declaration files exist with embedded engineRevision',
 test('resolveRuntimeBase derives ./web/ from script URL and honors explicit runtimeBase', () => {
   assert.equal(
     browserMod.resolveRuntimeBase(
-      'https://cdn.jsdelivr.net/npm/@ginga-org-br/gingaf@0.4.1/dist/gingaf.min.js'
+      'https://cdn.jsdelivr.net/npm/@ginga-org-br/gingaf@0.5.0/dist/gingaf.min.js'
     ),
-    'https://cdn.jsdelivr.net/npm/@ginga-org-br/gingaf@0.4.1/dist/web/'
+    'https://cdn.jsdelivr.net/npm/@ginga-org-br/gingaf@0.5.0/dist/web/'
   );
 
   assert.equal(
@@ -36,7 +36,7 @@ test('resolveRuntimeBase derives ./web/ from script URL and honors explicit runt
 
   assert.equal(
     browserMod.resolveRuntimeBase(
-      'https://cdn.jsdelivr.net/npm/@ginga-org-br/gingaf@0.4.1/dist/gingaf.min.js',
+      'https://cdn.jsdelivr.net/npm/@ginga-org-br/gingaf@0.5.0/dist/gingaf.min.js',
       'https://cdn.example.com/custom-web'
     ),
     'https://cdn.example.com/custom-web/'
@@ -145,14 +145,14 @@ test('mount boots Flutter directly into hostElement with jsDelivr/CDN URLs and c
   try {
     const res = await browserMod.mount('#ginga-container', {
       app: 'https://raw.githubusercontent.com/ginga-org-br/gingaf/refs/heads/main/examples/video.ncl',
-      runtimeBase: 'https://cdn.jsdelivr.net/npm/@ginga-org-br/gingaf@0.4.1/dist/web/'
+      runtimeBase: 'https://cdn.jsdelivr.net/npm/@ginga-org-br/gingaf@0.5.0/dist/web/'
     });
 
     assert.equal(res.mode, 'direct');
     assert.equal(res.container, containerEl);
     assert.equal(
       res.runtimeBase,
-      'https://cdn.jsdelivr.net/npm/@ginga-org-br/gingaf@0.4.1/dist/web/'
+      'https://cdn.jsdelivr.net/npm/@ginga-org-br/gingaf@0.5.0/dist/web/'
     );
     assert.deepEqual(fakeWindow.GingaConfig, {
       app: 'https://raw.githubusercontent.com/ginga-org-br/gingaf/refs/heads/main/examples/video.ncl'
@@ -161,11 +161,11 @@ test('mount boots Flutter directly into hostElement with jsDelivr/CDN URLs and c
     assert.equal(loadedOptions.serviceWorkerSettings, null);
     assert.equal(
       loadedOptions.config.entrypointBaseUrl,
-      'https://cdn.jsdelivr.net/npm/@ginga-org-br/gingaf@0.4.1/dist/web/'
+      'https://cdn.jsdelivr.net/npm/@ginga-org-br/gingaf@0.5.0/dist/web/'
     );
     assert.equal(
       loadedOptions.config.assetBase,
-      'https://cdn.jsdelivr.net/npm/@ginga-org-br/gingaf@0.4.1/dist/web/'
+      'https://cdn.jsdelivr.net/npm/@ginga-org-br/gingaf@0.5.0/dist/web/'
     );
     assert.equal(
       loadedOptions.config.canvasKitBaseUrl,

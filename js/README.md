@@ -25,7 +25,7 @@ Mount directly into a container element via script attributes:
 ```html
 <div id="ginga-container"></div>
 <script
-  src="https://cdn.jsdelivr.net/npm/@ginga-org-br/gingaf@0.4.1/dist/gingaf.min.js"
+  src="https://cdn.jsdelivr.net/npm/@ginga-org-br/gingaf@0.5.0/dist/gingaf.min.js"
   data-container="#ginga-container"
   data-app="https://raw.githubusercontent.com/ginga-org-br/gingaf/refs/heads/main/examples/video.ncl"
 ></script>
@@ -39,14 +39,14 @@ Or use the `<gingaf-player>` custom element:
   width="100%"
   height="100vh"
 ></gingaf-player>
-<script src="https://cdn.jsdelivr.net/npm/@ginga-org-br/gingaf@0.4.1/dist/gingaf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@ginga-org-br/gingaf@0.5.0/dist/gingaf.min.js"></script>
 ```
 
 Or mount programmatically:
 
 ```html
 <div id="ginga-container"></div>
-<script src="https://cdn.jsdelivr.net/npm/@ginga-org-br/gingaf@0.4.1/dist/gingaf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@ginga-org-br/gingaf@0.5.0/dist/gingaf.min.js"></script>
 <script>
   GingaF.mount('#ginga-container', {
     app: 'https://raw.githubusercontent.com/ginga-org-br/gingaf/refs/heads/main/examples/video.ncl'

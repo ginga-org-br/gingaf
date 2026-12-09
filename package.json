@@ -1,6 +1,6 @@
 {
   "name": "@ginga-org-br/gingaf",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "jsDelivr and Node.js distribution of gingaf, a multi-platform implementation of the Ginga TV middleware",
   "license": "MIT",
   "publishConfig": {
