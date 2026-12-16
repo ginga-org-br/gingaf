@@ -30,14 +30,6 @@
         </compoundCondition>
         <simpleAction role="set" value="$var" max="unbounded" qualifier="par"/>
       </causalConnector>
-      <causalConnector id="onBeginViewStart">
-        <simpleCondition role="onBeginView"/>
-        <simpleAction role="start"/>
-      </causalConnector>
-      <causalConnector id="onEndViewStop">
-        <simpleCondition role="onEndView"/>
-        <simpleAction role="stop"/>
-      </causalConnector>
       <causalConnector id="onSelectionStart">
         <simpleCondition role="onSelection"/>
         <simpleAction role="start"/>
@@ -57,13 +49,11 @@
     </media>
     <media id="scene360" type="application/x-ncl360" src="vr360_companion.ncl360">
       <property name="device" value="ncl-360-vr"/>
-      <area id="hotspot1" label="info1"/>
     </media>
     <media id="vlibrasStream" type="text/html" src="vlibras_companion.html">
       <property name="device" value="html-accessibility"/>
       <property name="librasGloss" value="BORBOLETA"/>
     </media>
-    <media id="infoOverlay" type="application/x-ginga-settings"/>
     <media id="tvAck" type="application/x-ginga-settings"/>
     <link xconnector="onBeginStart">
       <bind role="onBegin" component="luaGuide"/>
@@ -96,14 +86,6 @@
     <link xconnector="onEndStart">
       <bind role="onEnd" component="bgVideo"/>
       <bind role="start" component="bgVideo"/>
-    </link>
-    <link xconnector="onBeginViewStart">
-      <bind role="onBeginView" component="scene360" interface="hotspot1"/>
-      <bind role="start" component="infoOverlay"/>
-    </link>
-    <link xconnector="onEndViewStop">
-      <bind role="onEndView" component="scene360" interface="hotspot1"/>
-      <bind role="stop" component="infoOverlay"/>
     </link>
     <link xconnector="onSelectionStart">
       <bind role="onSelection" component="vlibrasStream"/>

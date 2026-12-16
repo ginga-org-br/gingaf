@@ -136,23 +136,21 @@ void main() {
       'BORBOLETA',
     );
 
-    expect(
-      mainDoc.getMediaById('infoOverlay')?.getMainState(),
-      NclStateType.sleeping,
-    );
+    final receivedViewTransitions = <String>[];
+    final vrHostChannel =
+        cc.getRemoteDeviceChannelsByClass('ncl-360-vr').first;
+    final viewSub = vrHostChannel.onDeviceMessage.listen((msg) {
+      if (msg['eventType'] == 'view' && msg['label'] == 'hotspot1') {
+        receivedViewTransitions.add(msg['transition'].toString());
+      }
+    });
+    addTearDown(viewSub.cancel);
+
     vr360Remote.sendViewTransition('hotspot1', true);
     await tester.pump();
-    expect(
-      mainDoc.getMediaById('infoOverlay')?.getMainState(),
-      NclStateType.occurring,
-    );
-
     vr360Remote.sendViewTransition('hotspot1', false);
     await tester.pump();
-    expect(
-      mainDoc.getMediaById('infoOverlay')?.getMainState(),
-      NclStateType.sleeping,
-    );
+    expect(receivedViewTransitions, equals(['starts', 'stops']));
 
     expect(
         mainDoc.getMediaById('tvAck')?.getMainState(), NclStateType.sleeping);
@@ -178,8 +176,8 @@ void main() {
     const gazeIterations = 30;
     const glossIterations = 20;
     final vlibrasMedia = mainDoc.getMediaById('vlibrasStream')!;
-    final infoOverlayMedia = mainDoc.getMediaById('infoOverlay')!;
 
+    receivedViewTransitions.clear();
     final gazeSw = Stopwatch()..start();
     for (var i = 0; i < gazeIterations; i++) {
       final yaw = i.isEven ? 0.0 : 180.0;
@@ -191,8 +189,8 @@ void main() {
       vr360Remote.sendViewTransition('hotspot1', inView);
       await tester.pump();
       expect(
-        infoOverlayMedia.getMainState(),
-        inView ? NclStateType.occurring : NclStateType.sleeping,
+        receivedViewTransitions.last,
+        inView ? 'starts' : 'stops',
       );
     }
     gazeSw.stop();

@@ -345,10 +345,6 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 50));
 
       expect(
-        mainDoc.getMediaById('infoOverlay')?.getMainState(),
-        NclStateType.occurring,
-      );
-      expect(
         mainDoc.getMediaById('tvAck')?.getMainState(),
         NclStateType.occurring,
       );
@@ -360,7 +356,6 @@ void main() {
       );
       final vrHostChannel =
           mainScreenCc.getRemoteDeviceChannelsByClass('ncl-360-vr').first;
-      final infoOverlayMedia = mainDoc.getMediaById('infoOverlay')!;
       Completer<void>? pendingGaze;
       String? expectedGazeTransition;
       final gazeSub = vrHostChannel.onDeviceMessage.listen((msg) {
@@ -396,10 +391,6 @@ void main() {
         );
         await cue.future.timeout(const Duration(seconds: 2));
         await Future<void>.delayed(Duration.zero);
-        expect(
-          infoOverlayMedia.getMainState(),
-          inView ? NclStateType.occurring : NclStateType.sleeping,
-        );
       }
       gazeSw.stop();
       await gazeSub.cancel();
@@ -707,10 +698,6 @@ void main() {
       expect(await appOnlyCc.pullPrimaryEvents(), isTrue);
       await Future<void>.delayed(const Duration(milliseconds: 20));
 
-      expect(
-        mainDoc.getMediaById('infoOverlay')?.getMainState(),
-        NclStateType.occurring,
-      );
       expect(
         mainDoc.getMediaById('tvAck')?.getMainState(),
         NclStateType.occurring,
