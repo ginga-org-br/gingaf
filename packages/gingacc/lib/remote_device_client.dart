@@ -132,6 +132,7 @@ class RemoteDeviceClient {
   final Duration ssdpTimeout;
   final String? discoveryUrl;
   final bool useRealWebSocket;
+  final bool directMqtt;
   final String? _explicitBaseUrl;
   final String baseUrl;
   final http.Client? _httpClient;
@@ -172,6 +173,7 @@ class RemoteDeviceClient {
     this.ssdpTimeout = const Duration(seconds: 2),
     String? discoveryUrl,
     this.useRealWebSocket = false,
+    this.directMqtt = false,
     String? baseUrl,
     http.Client? client,
     http.Client? httpClient,
@@ -303,11 +305,17 @@ class RemoteDeviceClient {
 
       _setState(RemoteDeviceState.registering);
 
+      final discoveryMetrics = <String, double>{
+        if (_mSearchMs != null) 'mSearchMs': _mSearchMs!,
+        if (_manifestMs != null) 'manifestMs': _manifestMs!,
+      };
       final reqPayload = jsonEncode({
         'deviceClass': deviceClass,
         'supportedTypes': supportedTypes,
         'screenSize': screenSize,
         'screenGraphicSize': screenGraphicSize,
+        if (directMqtt) 'directMqtt': true,
+        if (discoveryMetrics.isNotEmpty) 'metrics': discoveryMetrics,
       });
 
       int statusCode;

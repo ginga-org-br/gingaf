@@ -95,6 +95,12 @@ class CCWSRouter {
         screenSize: screenSize,
         screenGraphicSize: screenGraphicSize,
       );
+      if (body['directMqtt'] == true) {
+        device['directMqtt'] = true;
+      }
+      if (body['metrics'] is Map) {
+        device['metrics'] = Map<String, dynamic>.from(body['metrics'] as Map);
+      }
       if (onRemoteDeviceRegistered != null) {
         await onRemoteDeviceRegistered(device);
       }
