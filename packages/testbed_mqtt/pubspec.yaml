@@ -10,6 +10,7 @@ resolution: workspace
 dependencies:
   gingacc:
   logging: ^1.3.0
+  web: ^1.0.0
 
 dev_dependencies:
   http: ^1.1.0

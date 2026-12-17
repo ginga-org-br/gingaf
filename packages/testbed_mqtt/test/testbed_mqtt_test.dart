@@ -218,5 +218,101 @@ void main() {
         await broker.stop();
       }
     });
+
+    test(
+        'direct companion MQTT publishing avoids CCWS duplicates and preserves metrics and correlationId',
+        () async {
+      final broker = _FakeMqttBroker();
+      await broker.start();
+      final cc = GingaCC(
+        gingafMode: GingafMode.ccwsOnly,
+        config: GingaConfig(
+          mode: GingafMode.ccwsOnly,
+          testbedMqtt: 'mqtt://127.0.0.1:${broker.port}',
+        ),
+      );
+      final bridge = CcwsTestbedMqttBridge(gingacc: cc);
+      await cc.ccws.start(port: 0, enableSsdp: false);
+      await bridge.start();
+      final baseUrl = 'http://127.0.0.1:${cc.ccws.port}';
+      final companionBridge = CompanionTestbedMqttBridge(
+        deviceClass: 'ncl-360-vr',
+        brokerUrl: 'mqtt://127.0.0.1:${broker.port}',
+      );
+      await companionBridge.start();
+
+      try {
+        final regRes = await http.post(
+          Uri.parse('$baseUrl/tv3/remote-device'),
+          headers: const {'content-type': 'application/json'},
+          body: jsonEncode({
+            'deviceClass': 'ncl-360-vr',
+            'supportedTypes': ['application/x-ncl360'],
+            'directMqtt': true,
+            'metrics': {'mSearchMs': 2.4, 'manifestMs': 4.1},
+          }),
+        );
+        expect(regRes.statusCode, equals(200));
+        final handle = (jsonDecode(regRes.body) as Map)['handle'] as String;
+        companionBridge.handle = handle;
+
+        final regMsg =
+            await broker.waitForTopic('aop/ginga/remote-device/registered');
+        expect(regMsg.payload['emitter'], equals('ccws'));
+        expect(regMsg.payload['directMqtt'], isTrue);
+        expect((regMsg.payload['metrics'] as Map)['mSearchMs'], equals(2.4));
+
+        await http.post(
+          Uri.parse('$baseUrl/tv3/gingacc/remote-device/$handle/send'),
+          headers: const {'content-type': 'application/json'},
+          body: jsonEncode({
+            'nodeId': 'scene360',
+            'appId': 'multidevice_vlibras_vr360.ncl',
+            'eventType': 'presentation',
+            'action': 'start',
+            'correlationId': 'tc01-s4',
+          }),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+        expect(
+          broker.messages.where((m) =>
+              m.topic ==
+              'aop/ginga/multidevice_vlibras_vr360/scene360/presentationEvent/state'),
+          isEmpty,
+        );
+
+        companionBridge.publishNodeState(
+          appId: 'multidevice_vlibras_vr360.ncl',
+          nodeId: 'scene360',
+          action: 'start',
+          correlationId: 'tc01-s4',
+        );
+        final stateMsg = await broker.waitForTopic(
+          'aop/ginga/multidevice_vlibras_vr360/scene360/presentationEvent/state',
+        );
+        expect(stateMsg.payload['emitter'], equals('companion'));
+        expect(stateMsg.payload['correlationId'], equals('tc01-s4'));
+        expect(stateMsg.payload['state'], equals('occurring'));
+
+        companionBridge.publishEventNotification(
+          appId: 'multidevice_vlibras_vr360.ncl',
+          nodeId: 'scene360',
+          eventType: 'view',
+          transition: 'starts',
+          label: 'hotspot1',
+          correlationId: 'tc01-s6',
+        );
+        final viewMsg = await broker.waitForTopic(
+          'aop/ginga/multidevice_vlibras_vr360/scene360/hotspot1/viewEvent/eventNotification',
+        );
+        expect(viewMsg.payload['emitter'], equals('companion'));
+        expect(viewMsg.payload['correlationId'], equals('tc01-s6'));
+      } finally {
+        await companionBridge.stop();
+        await bridge.stop();
+        await cc.ccws.stop();
+        await broker.stop();
+      }
+    });
   });
 }
