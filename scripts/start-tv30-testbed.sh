@@ -130,8 +130,8 @@ case "$ACTION" in
     echo "Broadcaster Service: http://localhost:8081"
     echo "CCWS Service (ccwsOnly): http://localhost:44642"
     echo "Discovery Service (discoveryOnly): http://localhost:44643/discover"
-    echo "Browser Remote Device (ncl-360-vr): http://localhost:8081/gingaf-web/index.html?config={mode:'remoteDevice',remoteDevice:'ncl-360-vr',discoveryUrl:'http://localhost:44643'}"
-    echo "Browser Remote Device (html-accessibility): http://localhost:8081/gingaf-web/index.html?config={mode:'remoteDevice',remoteDevice:'html-accessibility',discoveryUrl:'http://localhost:44643'}"
+    echo "Browser Remote Device (ncl-360-vr): http://localhost:8081/gingaf-web/index.html?config={mode:'remoteDevice',remoteDevice:'ncl-360-vr',discoveryUrl:'http://localhost:44643',testbedMqtt:'ws://localhost:8080/mqtt'}"
+    echo "Browser Remote Device (html-accessibility): http://localhost:8081/gingaf-web/index.html?config={mode:'remoteDevice',remoteDevice:'html-accessibility',discoveryUrl:'http://localhost:44643',testbedMqtt:'ws://localhost:8080/mqtt'}"
     ;;
   down|stop)
     stop_gingaf_services

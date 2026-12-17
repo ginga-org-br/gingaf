@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:ginga_appui/ncl_widget.dart';
 import 'package:plugins/ncl360_plugin.dart';
+import 'package:testbed_mqtt/testbed_mqtt.dart';
 
 class RemoteDevicePlayerWidget extends StatefulWidget {
   final GingaCC gingacc;
@@ -41,6 +42,7 @@ class RemoteDevicePlayerWidget extends StatefulWidget {
 
 class RemoteDevicePlayerWidgetState extends State<RemoteDevicePlayerWidget> {
   late final RemoteDeviceClient _client;
+  CompanionTestbedMqttBridge? _mqttBridge;
   StreamSubscription<Map<String, dynamic>>? _nodeSub;
   StreamSubscription<Map<String, dynamic>>? _actionSub;
   StreamSubscription<RemoteDeviceState>? _stateSub;
@@ -68,6 +70,15 @@ class RemoteDevicePlayerWidgetState extends State<RemoteDevicePlayerWidget> {
   @override
   void initState() {
     super.initState();
+    final testbedMqtt = widget.gingacc.config.testbedMqtt;
+    final enableDirectMqtt = testbedMqtt != null && testbedMqtt.isNotEmpty;
+    if (enableDirectMqtt) {
+      _mqttBridge = CompanionTestbedMqttBridge(
+        deviceClass: widget.deviceClass,
+        brokerUrl: testbedMqtt,
+      );
+      unawaited(_mqttBridge!.start());
+    }
     _client = RemoteDeviceClient(
       gingacc: widget.gingacc,
       deviceClass: widget.deviceClass,
@@ -79,10 +90,12 @@ class RemoteDevicePlayerWidgetState extends State<RemoteDevicePlayerWidget> {
       discoveryUrl: widget.discoveryUrl,
       baseUrl: widget.baseUrl,
       useRealWebSocket: widget.useRealWebSocket,
+      directMqtt: enableDirectMqtt,
     );
     _nodeSub = _client.onNodeMetadata.listen(_handleNodeMetadata);
     _actionSub = _client.onActionMetadata.listen(_handleActionMetadata);
     _stateSub = _client.onStateChanged.listen((_) {
+      _mqttBridge?.handle = _client.handle;
       if (mounted) setState(() {});
     });
     unawaited(_client.register());
@@ -225,6 +238,7 @@ class RemoteDevicePlayerWidgetState extends State<RemoteDevicePlayerWidget> {
     final eventType = msg['eventType']?.toString();
     final action = msg['action']?.toString();
     final nodeId = msg['nodeId']?.toString() ?? _activeNodeId;
+    final correlationId = msg['correlationId']?.toString();
 
     if (eventType == 'presentation' && nodeId != null) {
       if (action == 'start' || action == 'resume') {
@@ -236,6 +250,14 @@ class RemoteDevicePlayerWidgetState extends State<RemoteDevicePlayerWidget> {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           _pushInitialPropertiesToHtml();
           _htmlKey.currentState?.dispatchRemoteMetadata(msg);
+          _mqttBridge?.publishNodeState(
+            appId: _activeAppId,
+            nodeId: nodeId,
+            action: action!,
+            librasGloss: _properties['librasGloss'],
+            correlationId: correlationId,
+            metrics: _client.connectionMetrics,
+          );
         });
       } else if (action == 'stop' || action == 'abort') {
         if (mounted) {
@@ -243,8 +265,20 @@ class RemoteDevicePlayerWidgetState extends State<RemoteDevicePlayerWidget> {
             _isPlaying = false;
           });
         }
+        _mqttBridge?.publishNodeState(
+          appId: _activeAppId,
+          nodeId: nodeId,
+          action: action!,
+          correlationId: correlationId,
+        );
       } else if (action == 'pause') {
         _htmlKey.currentState?.dispatchRemoteMetadata(msg);
+        _mqttBridge?.publishNodeState(
+          appId: _activeAppId,
+          nodeId: nodeId,
+          action: action!,
+          correlationId: correlationId,
+        );
       }
     } else if (eventType == 'attribution') {
       final label = msg['label']?.toString();
@@ -256,6 +290,17 @@ class RemoteDevicePlayerWidgetState extends State<RemoteDevicePlayerWidget> {
           });
         }
         _htmlKey.currentState?.dispatchRemoteMetadata(msg);
+        if (nodeId != null && action != null) {
+          _mqttBridge?.publishNodeState(
+            appId: _activeAppId,
+            nodeId: nodeId,
+            action: action,
+            eventType: 'attribution',
+            label: label,
+            value: value,
+            correlationId: correlationId,
+          );
+        }
       }
     }
   }
@@ -295,11 +340,19 @@ class RemoteDevicePlayerWidgetState extends State<RemoteDevicePlayerWidget> {
 
   void sendViewTransition(String hotspotId, bool inView) {
     if (_activeNodeId == null) return;
+    final transition = inView ? 'starts' : 'stops';
     _client.sendTransitionMetadata(
       nodeId: _activeNodeId!,
       appId: _activeAppId,
       eventType: 'view',
-      transition: inView ? 'starts' : 'stops',
+      transition: transition,
+      label: hotspotId,
+    );
+    _mqttBridge?.publishEventNotification(
+      appId: _activeAppId,
+      nodeId: _activeNodeId!,
+      eventType: 'view',
+      transition: transition,
       label: hotspotId,
     );
   }
@@ -313,6 +366,13 @@ class RemoteDevicePlayerWidgetState extends State<RemoteDevicePlayerWidget> {
       transition: 'starts',
       label: label,
     );
+    _mqttBridge?.publishEventNotification(
+      appId: _activeAppId,
+      nodeId: _activeNodeId!,
+      eventType: 'selection',
+      transition: 'starts',
+      label: label,
+    );
   }
 
   @override
@@ -320,6 +380,7 @@ class RemoteDevicePlayerWidgetState extends State<RemoteDevicePlayerWidget> {
     _nodeSub?.cancel();
     _actionSub?.cancel();
     _stateSub?.cancel();
+    unawaited(_mqttBridge?.stop());
     unawaited(_client.dispose());
     super.dispose();
   }

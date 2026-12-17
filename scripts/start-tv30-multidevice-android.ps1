@@ -116,7 +116,7 @@ function Launch-Companion {
     Invoke-Adb @("-s", $Serial, "install", "-r", $ApkPath) | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "APK install failed on $Serial." }
 
-    $json = (@{ remoteDevice = $DeviceClass; discoveryUrl = $DiscoveryUrl } | ConvertTo-Json -Compress)
+    $json = (@{ remoteDevice = $DeviceClass; discoveryUrl = $DiscoveryUrl; testbedMqtt = "mqtt://10.0.2.2:1883" } | ConvertTo-Json -Compress)
     $uri = "data:application/json;base64," + [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($json))
     Invoke-Adb @("-s", $Serial, "shell", "am", "force-stop", $AppId) | Out-Null
     Invoke-Adb @("-s", $Serial, "shell", "am start -n $MainActivity --es GINGA_CONFIG '$uri'") | Out-Null
